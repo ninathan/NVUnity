@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Shield, Eye, EyeOff, Lock, Mail, AlertCircle, ChevronRight, Building2 } from "lucide-react";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { isNvunityEmail } from "@/lib/auth/emailDomain";
 
 export default function AdminLoginPage() {
     const router = useRouter();
+    const [supabase] = useState(() => createSupabaseBrowserClient());
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -15,26 +18,49 @@ export default function AdminLoginPage() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         setError("");
+
+        if (!supabase) {
+            setError("Supabase is not configured. Check your environment variables and reload the app.");
+            return;
+        }
 
         if (!email || !password) {
             setError("Please enter your credentials to continue.");
             return;
         }
 
-        // hardcoded Auth muna
+        if (!isNvunityEmail(email)) {
+            setError("Only @nvunity email addresses can access this portal.");
+            return;
+        }
+
         setLoading(true);
-        setTimeout(() => {
-            setLoading(false);
-            if (email === "admin@nvunity.ph" && password === "admin123") {
-                // Redirect directly to your dashboard layout route
-                router.push("/AdminPage/AdminDashboard");
-            } else {
-                setError("Invalid credentials. Try admin@nvunity.ph / admin123");
+        try {
+            const { data, error: authError } = await supabase.auth.signInWithPassword({
+                email,
+                password,
+            });
+
+            if (authError) {
+                setError(authError.message);
+                return;
             }
-        }, 1200);
+
+            if (!isNvunityEmail(data.user?.email ?? email)) {
+                await supabase.auth.signOut();
+                setError("Only @nvunity email addresses can access this portal.");
+                return;
+            }
+
+            router.replace("/AdminPage/AdminDashboard");
+        } catch {
+            setError("Unable to sign in right now. Please try again.");
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (
@@ -208,7 +234,7 @@ export default function AdminLoginPage() {
                                     type="email"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
-                                    placeholder="admin@nvunity.ph"
+                                    placeholder="Enter your email"
                                     className="w-full pl-10 pr-4 py-3 rounded-xl text-sm transition-all outline-none"
                                     style={{
                                         background: "#ffffff",
@@ -349,10 +375,10 @@ export default function AdminLoginPage() {
                         className="mt-6 w-full text-center text-sm transition-colors"
                         style={{ color: "#94A3B8", fontFamily: "'DM Sans', sans-serif" }}
                     >
-                        ← Back to Homefcef
+                        ← Back to Home
                     </button>
 
-                    {/* Demo hint */}
+                    {/* Demo hint
                     <div
                         className="mt-4 px-4 py-3 rounded-xl text-xs"
                         style={{
@@ -367,7 +393,7 @@ export default function AdminLoginPage() {
                         Email: admin@nvunity.ph
                         <br />
                         Password: admin123
-                    </div>
+                    </div> */}
                 </div>
             </div>
         </div>

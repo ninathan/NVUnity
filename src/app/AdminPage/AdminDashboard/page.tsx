@@ -1,7 +1,6 @@
 "use client";
 
-import React from 'react'
-import { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Activity, Calendar, Car, Users } from 'lucide-react'
 import { Sidebar } from '@/components/sideBar';
@@ -9,9 +8,68 @@ import { StatCard } from '@/components/statCard';
 import { ServiceRequestsChart } from '@/components/serviceRequestChart';
 import { VehicleTrafficChart } from '@/components/vechileTrafficChart';
 import { RecentActivity } from '@/components/recentActivity';
+import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
+import { isNvunityEmail } from '@/lib/auth/emailDomain';
 
 //DashBoard Page
-const page = () => {
+const AdminDashboardPage = () => {
+    const router = useRouter();
+    const [supabase] = useState(() => createSupabaseBrowserClient());
+    const [checkingAuth, setCheckingAuth] = useState(true);
+
+    useEffect(() => {
+        if (!supabase) {
+            router.replace('/AdminPage/AdminLogin');
+            return;
+        }
+
+        let isMounted = true;
+
+        const verifySession = async () => {
+            const { data } = await supabase.auth.getSession();
+
+            if (!isMounted) {
+                return;
+            }
+
+            if (!data.session) {
+                router.replace('/AdminPage/AdminLogin');
+                return;
+            }
+
+            if (!isNvunityEmail(data.session.user.email ?? '')) {
+                await supabase.auth.signOut();
+                router.replace('/AdminPage/AdminLogin');
+                return;
+            }
+
+            setCheckingAuth(false);
+        };
+
+        verifySession();
+
+        const {
+            data: { subscription },
+        } = supabase.auth.onAuthStateChange((_event, session) => {
+            if (!session) {
+                router.replace('/AdminPage/AdminLogin');
+            }
+        });
+
+        return () => {
+            isMounted = false;
+            subscription.unsubscribe();
+        };
+    }, [router, supabase]);
+
+    if (checkingAuth) {
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-white text-[#0B1F3A]">
+                <p className="text-sm font-medium">Verifying session...</p>
+            </div>
+        );
+    }
+
     // Configured data array matching your layout snapshot
     const stats = [
         {
@@ -48,7 +106,7 @@ const page = () => {
                 <div>
                     <h1 className="text-4xl font-bold text-[#0B1F3A]">Dashboard Overview</h1>
                     <p className="text-[#717272] text-xl mt-1">
-                        Welcome back, Admin. Here's what's happening today.
+                        Welcome back, Admin. Here&apos;s what&apos;s happening today.
                     </p>
                 </div>
 
@@ -78,4 +136,4 @@ const page = () => {
     )
 }
 
-export default page
+export default AdminDashboardPage
