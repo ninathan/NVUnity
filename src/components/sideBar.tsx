@@ -31,7 +31,7 @@ const navItems: NavItem[] = [
     { label: "User Management", href: "/AdminPage/AdminUserMng", icon: Users },
     { label: "Reports & Analytics", href: "/AdminPage/AdminAnalytics", icon: BarChart3 },
     { label: "Announcements", href: "/AdminPage/AdminAnnounce", icon: Megaphone },
-    { label: "Settings", href: "/AdminPage/Admin-settings", icon: Settings },
+    { label: "Settings", href: "/AdminPage/AdminSettings", icon: Settings },
     { label: "Logout", href: "/AdminPage/AdminLogin", icon: Shield },
 ];
 
