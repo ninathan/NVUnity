@@ -16,15 +16,14 @@ interface ServiceRequest {
     vehicleType: "Sedan" | "SUV" | "Motorcycle"
     Timestamp: string;
     Direction: "Entry" | "Exit"
-    CameraId: string;
     Resident: string;
 
 }
 
 const initialRequests: ServiceRequest[] = [
-    { Snapshot: carSnapshot, plateNumber: "abc 123", vehicleType: "Sedan", Timestamp: "2026-05-16 14:32:15", Direction: "Entry", CameraId: "Gate 1", Resident: "Juan Dela Cruz" },
-    { Snapshot: carSnapshot, plateNumber: "efg 456", vehicleType: "SUV", Timestamp: "2026-05-16 14:32:15", Direction: "Exit", CameraId: "Gate 1", Resident: "Juan Dela Cruz" },
-    { Snapshot: carSnapshot, plateNumber: " hij 789", vehicleType: "Motorcycle", Timestamp: "2026-05-16 14:32:15", Direction: "Entry", CameraId: "Gate 2", Resident: "Visitor" },
+    { Snapshot: carSnapshot, plateNumber: "abc 123", vehicleType: "Sedan", Timestamp: "2026-05-16 14:32:15", Direction: "Entry", Resident: "Juan Dela Cruz" },
+    { Snapshot: carSnapshot, plateNumber: "efg 456", vehicleType: "SUV", Timestamp: "2026-05-16 14:32:15", Direction: "Exit", Resident: "Juan Dela Cruz" },
+    { Snapshot: carSnapshot, plateNumber: " hij 789", vehicleType: "Motorcycle", Timestamp: "2026-05-16 14:32:15", Direction: "Entry", Resident: "Visitor" },
 
 ]
 
@@ -77,7 +76,6 @@ const page = () => {
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Vehicle Type</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Timestamp</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Direction</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Camera ID</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Resident/Visitor</th>
                                 </tr>
                             </thead>
@@ -87,7 +85,7 @@ const page = () => {
                                         const statusStyle = statusStyles[request.Direction];
 
                                         return (
-                                            <tr key={`${request.plateNumber}-${request.Timestamp}-${request.CameraId}`} className="hover:bg-[#F8FAFC]/80 transition-colors">
+                                            <tr key={`${request.plateNumber}-${request.Timestamp}`} className="hover:bg-[#F8FAFC]/80 transition-colors">
                                                 <td className="px-6 py-4.5 text-sm font-semibold text-[#0B1F3A]">
                                                     <img src={request.Snapshot.src} alt="Snapshot" className="w-16 h-16 object-cover rounded-lg" />
                                                 </td>
@@ -98,9 +96,6 @@ const page = () => {
                                                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold border ${statusStyle.bg} ${statusStyle.text}`}>
                                                         {request.Direction}
                                                     </span>
-                                                </td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">
-                                                    {request.CameraId}
                                                 </td>
                                                 <td className="px-6 py-4.5 text-sm font-medium text-[#64748B]">{request.Resident}</td>
                                             </tr>

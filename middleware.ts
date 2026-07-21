@@ -11,7 +11,7 @@ export function middleware(request: NextRequest) {
     pruneExpiredRateLimitEntries();
 
     const forwardedFor = request.headers.get("x-forwarded-for");
-    const ip = forwardedFor?.split(",")[0]?.trim() || request.ip || "anonymous";
+    const ip = forwardedFor?.split(",")[0]?.trim() || "anonymous";
     const key = `${request.nextUrl.pathname}:${ip}`;
     const result = checkRateLimit(key);
 

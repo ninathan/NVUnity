@@ -106,7 +106,7 @@ export default function ReportsView() {
                         <h1 className="text-3xl font-bold font-display text-[#0B1F3A] tracking-tight">Reports & Analytics</h1>
                         <p className="text-muted-foreground text-sm text-[#64748B] mt-1">Year-to-date data · Fiscal Year 2026</p>
                     </div>
-                    <button className="flex items-center bg-[#0B1F3A] gap-2 px-4 py-2 bg-primary text-primary-foreground hover:opacity-90 transition-opacity rounded-lg text-sm font-medium shadow-sm">
+                    <button className="flex items-center bg-[#10B981] gap-2 px-4 py-2 bg-primary text-primary-foreground hover:opacity-90 transition-opacity rounded-lg text-sm font-medium shadow-sm">
                         <Download className="w-4 h-4" />
                         Export Report
                     </button>
