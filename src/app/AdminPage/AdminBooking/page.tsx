@@ -11,7 +11,7 @@ import { InfoCard } from '@/components/infoCard';
 interface ServiceRequest {
     id: string;
     FacilityName: string;
-    Resident: string;
+    Reservee: string;
     Unit: string;
     Date: string;
     time: string;
@@ -20,9 +20,9 @@ interface ServiceRequest {
 }
 
 const initialRequests: ServiceRequest[] = [
-    { id: "FB-001", FacilityName: "Basketball Court", Resident: "Juan Dela Cruz", Unit: "5B", Date: "2026-05-16", time: "10:00 AM", status: "in-progress" },
-    { id: "FB-002", FacilityName: "Event Hall 1", Resident: "Maria Santos", Unit: "3A", Date: "2026-05-15", time: "2:00 PM", status: "pending" },
-    { id: "FB-003", FacilityName: "Event Hall 2", Resident: "Pedro Reyes", Unit: "7C", Date: "2026-05-14", time: "9:00 AM", status: "completed" }
+    { id: "FB-001", FacilityName: "Basketball Court", Reservee: "Juan Dela Cruz", Unit: "5B", Date: "2026-05-16", time: "10:00 AM", status: "in-progress" },
+    { id: "FB-002", FacilityName: "Event Hall 1", Reservee: "Maria Santos", Unit: "3A", Date: "2026-05-15", time: "2:00 PM", status: "pending" },
+    { id: "FB-003", FacilityName: "Event Hall 2", Reservee: "Pedro Reyes", Unit: "7C", Date: "2026-05-14", time: "9:00 AM", status: "completed" }
 ]
 
 const priorityStyles = {
@@ -78,7 +78,7 @@ const page = () => {
                                 <tr className="bg-[#E2E8F0]/30 border-b border-[#E2E8F0]">
                                     <th className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">Request ID</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Facility</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Resident</th>
+                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Reservee</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Unit</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Date</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Time Slot</th>
@@ -94,7 +94,7 @@ const page = () => {
                                             <tr key={request.id} className="hover:bg-[#F8FAFC]/80 transition-colors">
                                                 <td className="px-6 py-4.5 text-sm font-semibold text-[#0B1F3A]">{request.id}</td>
                                                 <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{request.FacilityName}</td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{request.Resident}</td>
+                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{request.Reservee}</td>
                                                 <td className="px-6 py-4.5 text-sm font-semibold text-[#475569]">{request.Unit}</td>
                                                 <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">
                                                     {request.Date}

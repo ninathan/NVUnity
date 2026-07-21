@@ -1,589 +1,1248 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Html5QrcodeScanner } from "html5-qrcode";
+import QRCode from "react-qr-code";
 import {
-  Shield,
-  User,
-  Phone,
-  Home,
-  Car,
-  CheckCircle,
   ArrowLeft,
-  Clock,
+  BadgeInfo,
   Building2,
-  Sparkles,
-  RefreshCw,
-  Camera,
   Calendar,
+  CheckCircle,
+  Clock,
+  MapPin,
+  RefreshCw,
+  Shield,
+  Users,
 } from "lucide-react";
-import Image from "next/image";
 
-type KioskStep = "welcome" | "facilities" | "schedule" | "form" | "confirmation";
+type KioskStep = "welcome" | "reserve" | "validate" | "confirmation";
+
+type Facility = {
+  name: string;
+  hours: string;
+  capacity: string;
+  location: string;
+  status: "Available" | "Booked";
+  openingTime: string;
+  closingTime: string;
+  residentHourlyRate: number;
+  visitorHourlyRate: number;
+};
+
+type ReservationType = "Resident" | "Visitor";
+
+type ReservationStatus = "Confirmed" | "Cancelled";
+
+type ReservationRecord = {
+  id: string;
+  reservation_code: string;
+  reservation_type: ReservationType;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  unit_number: string | null;
+  facility_name: string;
+  reservation_date: string;
+  reservation_time: string;
+  reservation_end_time: string | null;
+  price_per_hour: number;
+  total_price: number;
+  purpose: string;
+  status: ReservationStatus;
+  qr_payload: string;
+  created_at: string;
+};
+
+type ReservationFormState = {
+  reservationType: ReservationType;
+  fullName: string;
+  email: string;
+  phone: string;
+  unitNumber: string;
+  purpose: string;
+};
+
+type SubmissionReceipt = {
+  reservation: ReservationRecord;
+  validationUrl: string;
+};
+
+const facilities: Facility[] = [
+  {
+    name: "Basketball Court",
+    hours: "06:00 AM - 10:00 PM",
+    capacity: "150 max capacity",
+    location: "North Side",
+    status: "Available",
+    openingTime: "06:00 AM",
+    closingTime: "10:00 PM",
+    residentHourlyRate: 250,
+    visitorHourlyRate: 350,
+  },
+  {
+    name: "Event Hall",
+    hours: "06:00 AM - 11:00 PM",
+    capacity: "100 max capacity",
+    location: "Main Clubhouse",
+    status: "Available",
+    openingTime: "06:00 AM",
+    closingTime: "11:00 PM",
+    residentHourlyRate: 4000,
+    visitorHourlyRate: 5000,
+  },
+  {
+    name: "Rooftop",
+    hours: "07:00 AM - 08:00 PM",
+    capacity: "50 max capacity",
+    location: "Clubhouse Roof",
+    status: "Available",
+    openingTime: "07:00 AM",
+    closingTime: "08:00 PM",
+    residentHourlyRate: 2000,
+    visitorHourlyRate: 3000,
+  },
+];
+
+const reservationTypeOptions: Array<{ label: string; value: ReservationType; description: string }> = [
+  { label: "Resident", value: "Resident", description: "For homeowners or tenants" },
+  { label: "Visitor", value: "Visitor", description: "For guests and outside visitors" },
+];
+
+function getTodayDateInputValue() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function extractReservationCode(inputValue: string) {
+  const trimmedValue = inputValue.trim();
+
+  if (!trimmedValue) {
+    return "";
+  }
+
+  try {
+    const url = new URL(trimmedValue);
+    const codeFromQuery = url.searchParams.get("code");
+
+    if (codeFromQuery) {
+      return codeFromQuery.trim();
+    }
+  } catch {
+    // Not a URL; fall through to direct code handling.
+  }
+
+  return trimmedValue;
+}
+
+function generateTimeSlots(openingTime: string, closingTime: string) {
+  const slots: string[] = [];
+  const startMinutes = parseTimeToMinutes(openingTime);
+  const endMinutes = parseTimeToMinutes(closingTime);
+
+  for (let currentMinutes = startMinutes; currentMinutes < endMinutes; currentMinutes += 30) {
+    const currentHour = Math.floor(currentMinutes / 60);
+    const currentMinute = currentMinutes % 60;
+    const period = currentHour >= 12 ? "PM" : "AM";
+    const hour12 = currentHour % 12 === 0 ? 12 : currentHour % 12;
+
+    slots.push(`${hour12.toString().padStart(2, "0")}:${currentMinute.toString().padStart(2, "0")} ${period}`);
+  }
+
+  return slots;
+}
+
+function parseTimeToMinutes(timeValue: string) {
+  const [timePart, period] = timeValue.split(" ");
+  const [hoursValue, minutesValue] = timePart.split(":");
+  let hours = Number(hoursValue);
+  const minutes = Number(minutesValue);
+
+  if (period === "AM") {
+    if (hours === 12) {
+      hours = 0;
+    }
+  } else if (hours !== 12) {
+    hours += 12;
+  }
+
+  return hours * 60 + minutes;
+}
+
+function formatReservationRange(startTime: string, endTime: string | null) {
+  return endTime ? `${startTime} - ${endTime}` : startTime;
+}
+
+function formatDurationLabel(durationMinutes: number) {
+  if (durationMinutes < 60) {
+    return `${durationMinutes}m`;
+  }
+
+  const hours = Math.floor(durationMinutes / 60);
+  const minutes = durationMinutes % 60;
+
+  if (minutes === 0) {
+    return `${hours}h`;
+  }
+
+  return `${hours}h ${minutes}m`;
+}
+
+function formatCurrency(amount: number) {
+  return new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+function getFacilityRate(facilityName: string, reservationType: ReservationType) {
+  const facility = facilities.find((entry) => entry.name === facilityName);
+
+  if (!facility) {
+    return 0;
+  }
+
+  return reservationType === "Visitor" ? facility.visitorHourlyRate : facility.residentHourlyRate;
+}
+
+function calculateReservationPrice(facilityName: string, reservationType: ReservationType, durationMinutes: number) {
+  const hourlyRate = getFacilityRate(facilityName, reservationType);
+  return Math.round((hourlyRate * durationMinutes) / 60);
+}
+
+function addMinutesToTime(timeValue: string, minutesToAdd: number) {
+  const totalMinutes = parseTimeToMinutes(timeValue) + minutesToAdd;
+  const hours24 = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const period = hours24 >= 12 ? "PM" : "AM";
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+
+  return `${hours12.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")} ${period}`;
+}
+
+function findMaxAvailableDuration(startTime: string, closingTime: string, occupiedSlots: Set<string>) {
+  const startMinutes = parseTimeToMinutes(startTime);
+  const closingMinutes = parseTimeToMinutes(closingTime);
+  let maxDuration = 0;
+
+  for (let currentMinutes = startMinutes + 30; currentMinutes <= closingMinutes; currentMinutes += 30) {
+    const endTime = addMinutesToTime(startTime, currentMinutes - startMinutes);
+    const endMinutes = parseTimeToMinutes(endTime);
+    let conflict = false;
+
+    for (let slotMinutes = startMinutes; slotMinutes < endMinutes; slotMinutes += 30) {
+      const currentHour = Math.floor(slotMinutes / 60);
+      const currentMinute = slotMinutes % 60;
+      const period = currentHour >= 12 ? "PM" : "AM";
+      const normalizedHour = currentHour % 12 === 0 ? 12 : currentHour % 12;
+      const slot = `${normalizedHour.toString().padStart(2, "0")}:${currentMinute.toString().padStart(2, "0")} ${period}`;
+
+      if (occupiedSlots.has(slot)) {
+        conflict = true;
+        break;
+      }
+    }
+
+    if (conflict) {
+      break;
+    }
+
+    maxDuration = endMinutes - startMinutes;
+  }
+
+  return maxDuration;
+}
+
+function getAvailableDurations(startTime: string, closingTime: string, occupiedSlots: Set<string>) {
+  const maxDuration = findMaxAvailableDuration(startTime, closingTime, occupiedSlots);
+  const durations: number[] = [];
+
+  for (let duration = 30; duration <= maxDuration; duration += 30) {
+    durations.push(duration);
+  }
+
+  return durations;
+}
+
+function getOccupiedTimeSlots(reservations: ReservationRecord[]) {
+  const occupied = new Set<string>();
+
+  reservations.forEach((reservation) => {
+    const startMinutes = parseTimeToMinutes(reservation.reservation_time);
+    const endMinutes = parseTimeToMinutes(reservation.reservation_end_time ?? reservation.reservation_time);
+
+    for (let currentMinutes = startMinutes; currentMinutes < endMinutes; currentMinutes += 30) {
+      const currentHour = Math.floor(currentMinutes / 60);
+      const currentMinute = currentMinutes % 60;
+      const period = currentHour >= 12 ? "PM" : "AM";
+      const normalizedHour = currentHour % 12 === 0 ? 12 : currentHour % 12;
+      occupied.add(`${normalizedHour.toString().padStart(2, "0")}:${currentMinute.toString().padStart(2, "0")} ${period}`);
+    }
+  });
+
+  return occupied;
+}
+
+function formatReservationDate(dateValue: string) {
+  return new Date(`${dateValue}T00:00:00`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
 
 export default function KioskPage() {
   const [step, setStep] = useState<KioskStep>("welcome");
+  const [reservations, setReservations] = useState<ReservationRecord[]>([]);
+  const [loadingReservations, setLoadingReservations] = useState(false);
+  const [reservationError, setReservationError] = useState("");
+  const [validationCode, setValidationCode] = useState("");
+  const [validationLoading, setValidationLoading] = useState(false);
+  const [validationMessage, setValidationMessage] = useState("");
+  const [validationResult, setValidationResult] = useState<ReservationRecord | null>(null);
+  const [validationScannerActive, setValidationScannerActive] = useState(false);
+  const [submission, setSubmission] = useState<SubmissionReceipt | null>(null);
+  const [selectedFacility, setSelectedFacility] = useState<Facility>(facilities[0]);
+  const [selectedDate, setSelectedDate] = useState(getTodayDateInputValue());
+  const [selectedTime, setSelectedTime] = useState("");
+  const [selectedDurationMinutes, setSelectedDurationMinutes] = useState(60);
+  const [formState, setFormState] = useState<ReservationFormState>({
+    reservationType: "Resident",
+    fullName: "",
+    email: "",
+    phone: "",
+    unitNumber: "",
+    purpose: "",
+  });
+
+  const loadReservations = async () => {
+    setLoadingReservations(true);
+    setReservationError("");
+
+    try {
+      const response = await fetch("/api/reservations", { cache: "no-store" });
+      const payload = await response.json();
+
+      if (!response.ok) {
+        throw new Error(payload.error || "Unable to load reservations.");
+      }
+
+      setReservations(payload.reservations ?? []);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to load reservations.";
+      setReservationError(message);
+    } finally {
+      setLoadingReservations(false);
+    }
+  };
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      void loadReservations();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, []);
+
+  const allScheduledReservations = useMemo(
+    () =>
+      [...reservations].sort((left, right) => {
+        const leftStamp = `${left.reservation_date}T${left.reservation_time}`;
+        const rightStamp = `${right.reservation_date}T${right.reservation_time}`;
+        return leftStamp.localeCompare(rightStamp);
+      }),
+    [reservations],
+  );
+
+  const selectedFacilityReservations = useMemo(
+    () =>
+      reservations.filter(
+        (reservation) =>
+          reservation.facility_name === selectedFacility.name &&
+          reservation.reservation_date === selectedDate &&
+          reservation.status !== "Cancelled",
+      ),
+    [reservations, selectedDate, selectedFacility.name],
+  );
+
+  const occupiedTimeSlots = useMemo(() => getOccupiedTimeSlots(selectedFacilityReservations), [selectedFacilityReservations]);
+
+  const availableTimeSlots = useMemo(() => {
+    return generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime)
+      .slice(0, -1)
+      .filter((slot) => getAvailableDurations(slot, selectedFacility.closingTime, occupiedTimeSlots).length > 0);
+  }, [occupiedTimeSlots, selectedFacility.closingTime, selectedFacility.openingTime]);
+
+  const effectiveSelectedTime =
+    selectedTime && availableTimeSlots.includes(selectedTime)
+      ? selectedTime
+      : availableTimeSlots[0] ?? "";
+
+  const availableDurationOptions = useMemo(() => {
+    if (!effectiveSelectedTime) {
+      return [];
+    }
+
+    return getAvailableDurations(effectiveSelectedTime, selectedFacility.closingTime, occupiedTimeSlots);
+  }, [effectiveSelectedTime, occupiedTimeSlots, selectedFacility.closingTime]);
+
+  const effectiveSelectedDurationMinutes =
+    availableDurationOptions.includes(selectedDurationMinutes)
+      ? selectedDurationMinutes
+      : availableDurationOptions[0] ?? 0;
+
+  const effectiveSelectedEndTime = effectiveSelectedTime
+    ? addMinutesToTime(effectiveSelectedTime, effectiveSelectedDurationMinutes)
+    : "";
+
+  const effectiveSelectedPricePerHour = getFacilityRate(selectedFacility.name, formState.reservationType);
+  const effectiveSelectedTotalPrice = effectiveSelectedTime
+    ? calculateReservationPrice(selectedFacility.name, formState.reservationType, effectiveSelectedDurationMinutes)
+    : 0;
+
+  const availableFacilities = useMemo(() => {
+    return facilities.map((facility) => {
+      const bookedCount = reservations.filter(
+        (reservation) =>
+          reservation.facility_name === facility.name &&
+          reservation.reservation_date === selectedDate &&
+          reservation.status !== "Cancelled",
+      ).length;
+
+      return {
+        ...facility,
+        bookedCount,
+        openSlots: Math.max(generateTimeSlots(facility.openingTime, facility.closingTime).length - bookedCount, 0),
+      };
+    });
+  }, [reservations, selectedDate]);
+
+  const handleSubmitReservation = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setReservationError("");
+
+    if (!formState.fullName || !formState.email || !formState.purpose) {
+      setReservationError("Please complete the required fields.");
+      return;
+    }
+
+    if (!effectiveSelectedTime) {
+      setReservationError("Please select an available time slot.");
+      return;
+    }
+
+    if (!effectiveSelectedDurationMinutes) {
+      setReservationError("Please select a reservation duration.");
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/reservations", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          reservationType: formState.reservationType,
+          fullName: formState.fullName,
+          email: formState.email,
+          phone: formState.phone,
+          unitNumber: formState.unitNumber,
+          facilityName: selectedFacility.name,
+          reservationDate: selectedDate,
+          reservationTime: effectiveSelectedTime,
+          reservationEndTime: effectiveSelectedEndTime,
+          pricePerHour: effectiveSelectedPricePerHour,
+          totalPrice: effectiveSelectedTotalPrice,
+          purpose: formState.purpose,
+        }),
+      });
+
+      const payload = await response.json();
+
+      if (!response.ok) {
+        throw new Error(payload.error || "Unable to submit reservation.");
+      }
+
+      setSubmission({
+        reservation: payload.reservation,
+        validationUrl: payload.validationUrl,
+      });
+      setStep("confirmation");
+      await loadReservations();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to submit reservation.";
+      setReservationError(message);
+    }
+  };
+
+  const validateReservationCode = async (inputValue: string) => {
+    const normalizedCode = extractReservationCode(inputValue);
+
+    if (!normalizedCode) {
+      setValidationMessage("Enter a reservation code or scan a QR code to validate.");
+      setValidationResult(null);
+      return;
+    }
+
+    setValidationCode(normalizedCode);
+    setValidationLoading(true);
+    setValidationMessage("");
+
+    try {
+      const response = await fetch(`/api/reservations/${encodeURIComponent(normalizedCode)}`, { cache: "no-store" });
+      const payload = await response.json();
+
+      if (!response.ok) {
+        throw new Error(payload.error || "Unable to validate reservation.");
+      }
+
+      setValidationResult(payload.reservation as ReservationRecord);
+      setValidationMessage("Reservation validated successfully.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to validate reservation.";
+      setValidationResult(null);
+      setValidationMessage(message);
+    } finally {
+      setValidationLoading(false);
+    }
+  };
+
+  const resetAll = () => {
+    setStep("welcome");
+    setSubmission(null);
+    setValidationCode("");
+    setValidationMessage("");
+    setValidationResult(null);
+    setValidationScannerActive(false);
+    setSelectedFacility(facilities[0]);
+    setSelectedDate(getTodayDateInputValue());
+    setSelectedTime("");
+    setSelectedDurationMinutes(60);
+    setFormState({
+      reservationType: "Resident",
+      fullName: "",
+      email: "",
+      phone: "",
+      unitNumber: "",
+      purpose: "",
+    });
+    void loadReservations();
+  };
 
   return (
     <main className="h-screen w-screen overflow-hidden bg-gradient-to-br from-[#081225] via-[#0a1e30] to-[#0d7364] text-white select-none">
-      {step === "welcome" && (
-        <WelcomeStep
-          onNext={() => setStep("form")}
-          onViewFacilities={() => setStep("facilities")}
-          onViewSchedule={() => setStep("schedule")}
+      {step === "welcome" && <WelcomeStep onReserve={() => setStep("reserve")} onValidate={() => setStep("validate")} />}
+      {step === "validate" && (
+        <ValidateReservationStep
+          validationCode={validationCode}
+          setValidationCode={setValidationCode}
+          validationLoading={validationLoading}
+          validationMessage={validationMessage}
+          validationResult={validationResult}
+          validationScannerActive={validationScannerActive}
+          setValidationScannerActive={setValidationScannerActive}
+          setValidationMessage={setValidationMessage}
+          setValidationResult={setValidationResult}
+          onBack={() => setStep("welcome")}
+          onValidate={validateReservationCode}
         />
       )}
-      {step === "facilities" && (
-        <FacilitiesStep onBack={() => setStep("welcome")} />
-      )}
-      {step === "schedule" && (
-        <ScheduleStep onBack={() => setStep("welcome")} />
-      )}
-      {step === "form" && (
-        <FormStep
-          onNext={() => setStep("confirmation")}
+      {step === "reserve" && (
+        <ReserveFacilitiesStep
+          selectedFacility={selectedFacility}
+          setSelectedFacility={setSelectedFacility}
+          selectedDate={selectedDate}
+          setSelectedDate={setSelectedDate}
+          selectedTime={selectedTime}
+          setSelectedTime={setSelectedTime}
+          setSelectedDurationMinutes={setSelectedDurationMinutes}
+          formState={formState}
+          setFormState={setFormState}
+          loadingReservations={loadingReservations}
+          reservationError={reservationError}
+          availableFacilities={availableFacilities}
+          availableTimeSlots={availableTimeSlots}
+          availableDurationOptions={availableDurationOptions}
+          allScheduledReservations={allScheduledReservations}
           onBack={() => setStep("welcome")}
+          onSubmit={handleSubmitReservation}
+          effectiveSelectedTime={effectiveSelectedTime}
+          effectiveSelectedEndTime={effectiveSelectedEndTime}
+          effectiveSelectedDurationMinutes={effectiveSelectedDurationMinutes}
+          effectiveSelectedPricePerHour={effectiveSelectedPricePerHour}
+          effectiveSelectedTotalPrice={effectiveSelectedTotalPrice}
         />
       )}
       {step === "confirmation" && (
-        <ConfirmationStep onReset={() => setStep("welcome")} />
+        <ConfirmationStep submission={submission} onReset={resetAll} />
       )}
     </main>
   );
 }
 
-/* ============================================================================
-   1. Welcome Step
-   ============================================================================ */
-function WelcomeStep({
-  onNext,
-  onViewFacilities,
-  onViewSchedule,
-}: {
-  onNext: () => void;
-  onViewFacilities: () => void;
-  onViewSchedule: () => void;
-}) {
+function WelcomeStep({ onReserve, onValidate }: { onReserve: () => void; onValidate: () => void }) {
   return (
     <div className="h-full w-full flex flex-col justify-between items-center p-6 sm:p-10 md:p-14 text-center">
-      {/* Spacer for top balance */}
       <div className="h-4 sm:h-8" />
-
-      {/* Center Content Section */}
       <div className="max-w-4xl mx-auto flex flex-col items-center gap-6 sm:gap-8 my-auto">
-        {/* Shield Icon Container */}
         <div className="p-6 sm:p-7 rounded-3xl bg-slate-800/40 border border-slate-600/30 backdrop-blur-md shadow-2xl">
           <Shield className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24 text-white stroke-[1.5]" />
         </div>
-
-        {/* Headings */}
         <div className="space-y-2 sm:space-y-3">
-          <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-white">
-            Welcome to NVUnity
-          </h1>
-          <p className="text-xl sm:text-2xl md:text-3xl font-medium text-slate-200">
-            Northview II Homeowners Association
-          </p>
+          <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-white">Welcome to NVUnity</h1>
+          <p className="text-xl sm:text-2xl md:text-3xl font-medium text-slate-200">Northview II Homeowners Association</p>
         </div>
-
-        {/* Description */}
         <p className="text-base sm:text-lg md:text-xl text-slate-300 max-w-xl font-normal leading-relaxed">
-          Please register as a visitor to notify your host and receive entry access.
+          Reserve community facilities, choose an available time, and submit your booking request in one place.
         </p>
-
-        {/* Action Buttons (3-Column Layout) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-3xl pt-4">
-          {/* Register Button */}
+        <div className="grid grid-cols-1 gap-4 w-full max-w-2xl pt-4">
           <button
             type="button"
-            onClick={onNext}
+            onClick={onReserve}
             className="w-full py-4 sm:py-5 px-4 bg-white hover:bg-slate-100 active:scale-[0.98] text-[#0B1F3A] rounded-2xl font-bold text-lg shadow-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
-            <User className="w-5 h-5 text-[#00C4A7]" />
-            <span>Register Visitor</span>
+            <Building2 className="w-5 h-5 text-[#00C4A7]" />
+            <span>Reserve Facilities</span>
           </button>
-
-          {/* View Facilities Button */}
           <button
             type="button"
-            onClick={onViewFacilities}
-            className="w-full py-4 sm:py-5 px-4 bg-[#00C4A7]/20 border-2 border-[#00C4A7]/60 hover:bg-[#00C4A7]/30 active:scale-[0.98] text-white rounded-2xl font-bold text-lg backdrop-blur-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+            onClick={onValidate}
+            className="w-full py-4 sm:py-5 px-4 bg-slate-800/80 hover:bg-slate-700/90 active:scale-[0.98] text-white rounded-2xl font-bold text-lg shadow-xl transition-all flex items-center justify-center gap-2 cursor-pointer border border-white/10"
           >
-            <Sparkles className="w-5 h-5 text-[#00C4A7]" />
-            <span>Facilities</span>
-          </button>
-
-          {/* View Schedule Button */}
-          <button
-            type="button"
-            onClick={onViewSchedule}
-            className="w-full py-4 sm:py-5 px-4 bg-[#00C4A7]/20 border-2 border-[#00C4A7]/60 hover:bg-[#00C4A7]/30 active:scale-[0.98] text-white rounded-2xl font-bold text-lg backdrop-blur-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Calendar className="w-5 h-5 text-[#00C4A7]" />
-            <span>Schedule</span>
+            <Shield className="w-5 h-5 text-[#00C4A7]" />
+            <span>Validate QR Code</span>
           </button>
         </div>
       </div>
-
-      {/* Footer Text */}
-      <div className="text-xs sm:text-sm text-teal-300/80 font-medium tracking-wide">
-        Touch anywhere to begin
-      </div>
+      <div className="text-xs sm:text-sm text-teal-300/80 font-medium tracking-wide">Touch anywhere to begin</div>
     </div>
   );
 }
 
-/* ============================================================================
-   2. Community Facilities Step
-   ============================================================================ */
-function FacilitiesStep({ onBack }: { onBack: () => void }) {
-  const facilities = [
-    { title: "BasketBall Court", hours: "06:00 AM - 10:00 PM", capacity: "150 Max Capacity (Full/half-court)", status: "Open" },
-    { title: "Event Hall", hours: "06:00 AM - 11:00 PM", capacity: "100 Max Capacity", status: "Open" },
-    { title: "Clubhouse Roof Deck", hours: "07:00 AM - 08:00 PM", capacity: "50 Max Capacity", status: "Open" },
-  ];
-
-  return (
-    <div className="h-full w-full flex flex-col justify-between p-6 sm:p-10 max-w-5xl mx-auto">
-      {/* Header */}
-      <div className="flex items-center gap-4 border-b border-slate-700/60 pb-4">
-        <button
-          type="button"
-          onClick={onBack}
-          className="p-3.5 bg-slate-800/60 border border-slate-700 hover:bg-slate-700/80 rounded-2xl text-white active:scale-95 transition-all cursor-pointer"
-        >
-          <ArrowLeft className="w-6 h-6" />
-        </button>
-        <div>
-          <h2 className="text-2xl sm:text-3xl font-bold text-white">Community Facilities</h2>
-          <p className="text-sm text-slate-300">Current availability and operating hours</p>
-        </div>
-      </div>
-
-      {/* Facility Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-auto py-4">
-        {facilities.map((fac, i) => (
-          <div
-            key={i}
-            className="p-6 bg-slate-800/40 border border-slate-700/60 rounded-2xl backdrop-blur-md space-y-3"
-          >
-            <div className="flex justify-between items-start">
-              <h3 className="font-bold text-xl text-white">{fac.title}</h3>
-              <span
-                className={`text-xs px-3 py-1 rounded-full font-semibold ${
-                  fac.status === "Open"
-                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                    : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                }`}
-              >
-                {fac.status}
-              </span>
-            </div>
-            <p className="text-sm text-slate-300 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#00C4A7]" />
-              {fac.hours}
-            </p>
-            <p className="text-md text-white font-bold">
-              <span>• </span>{fac.capacity}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      {/* Footer Return Button */}
-      <button
-        type="button"
-        onClick={onBack}
-        className="w-full py-4 sm:py-5 bg-white text-[#0B1F3A] hover:bg-slate-100 font-bold text-lg sm:text-xl rounded-2xl shadow-lg active:scale-[0.98] transition-all cursor-pointer"
-      >
-        Return to Home
-      </button>
-    </div>
-  );
-}
-
-/* ============================================================================
-   3. Facility Schedule Step
-   ============================================================================ */
-function ScheduleStep({ onBack }: { onBack: () => void }) {
-  const [timeString, setTimeString] = useState("09:37 PM");
-  const [dateString, setDateString] = useState("Saturday, May 16, 2026");
-
+function ValidateReservationStep({
+  validationCode,
+  setValidationCode,
+  validationLoading,
+  validationMessage,
+  validationResult,
+  validationScannerActive,
+  setValidationScannerActive,
+  setValidationMessage,
+  setValidationResult,
+  onBack,
+  onValidate,
+}: {
+  validationCode: string;
+  setValidationCode: React.Dispatch<React.SetStateAction<string>>;
+  validationLoading: boolean;
+  validationMessage: string;
+  validationResult: ReservationRecord | null;
+  validationScannerActive: boolean;
+  setValidationScannerActive: React.Dispatch<React.SetStateAction<boolean>>;
+  setValidationMessage: React.Dispatch<React.SetStateAction<string>>;
+  setValidationResult: React.Dispatch<React.SetStateAction<ReservationRecord | null>>;
+  onBack: () => void;
+  onValidate: (inputValue: string) => Promise<void>;
+}) {
   useEffect(() => {
-    const updateTime = () => {
-      const now = new Date();
-      setTimeString(
-        now.toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: true,
-        })
-      );
-      setDateString(
-        now.toLocaleDateString("en-US", {
-          weekday: "long",
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        })
-      );
+    if (!validationScannerActive) {
+      return;
+    }
+
+    const scanner = new Html5QrcodeScanner(
+      "reservation-qr-scanner",
+      {
+        fps: 10,
+        qrbox: { width: 240, height: 240 },
+        rememberLastUsedCamera: true,
+      },
+      false,
+    );
+
+    scanner.render(
+      (decodedText) => {
+        setValidationCode(decodedText);
+        setValidationScannerActive(false);
+        scanner.clear().catch(() => undefined);
+        void onValidate(decodedText);
+      },
+      () => undefined,
+    );
+
+    return () => {
+      scanner.clear().catch(() => undefined);
     };
-
-    updateTime();
-    const interval = setInterval(updateTime, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const scheduleData = [
-    {
-      facility: "Basketball Court",
-      slots: [
-        { time: "8:00 AM", status: "Available", type: "available" },
-        { time: "10:00 AM", status: "Unit 3A", type: "reserved" },
-        { time: "12:00 NN", status: "Available", type: "available" },
-        { time: "12:00 NN", status: "Unit 5", type: "active", isNow: true },
-      ],
-    },
-    {
-      facility: "Event Hall 1",
-      slots: [
-        { time: "8:00 AM", status: "Available", type: "available" },
-        { time: "10:00 AM", status: "Unit 3A", type: "reserved" },
-        { time: "12:00 NN", status: "Available", type: "available" },
-        { time: "12:00 NN", status: "Unit 5", type: "active", isNow: true },
-      ],
-    },
-    {
-      facility: "Event Hall 2",
-      slots: [
-        { time: "8:00 AM", status: "Available", type: "available" },
-        { time: "10:00 AM", status: "Unit 3A", type: "reserved" },
-        { time: "12:00 NN", status: "Available", type: "available" },
-        { time: "12:00 NN", status: "Unit 5", type: "active", isNow: true },
-      ],
-    },
-  ];
+  }, [onValidate, setValidationCode, setValidationScannerActive, validationScannerActive]);
 
   return (
-    <div className="h-full w-full bg-[#EBF0F5] text-slate-900 flex flex-col overflow-y-auto">
-      {/* Top Header */}
-      <header className="bg-[#0B1F3A] text-white px-6 sm:px-10 py-4 flex items-center justify-between shadow-md">
-        <div className="flex items-center gap-4">
+    <div className="h-full w-full overflow-y-auto px-6 py-8 sm:px-10 sm:py-12">
+      <div className="mx-auto max-w-5xl space-y-6">
+        <div className="flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={onBack}
-            className="p-3 bg-slate-800 border border-slate-700 hover:bg-slate-700 text-white rounded-xl active:scale-95 transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/15"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="h-4 w-4" />
+            Back to kiosk
           </button>
+          <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-slate-200">Validate</span>
+        </div>
 
-          <div className="w-11 h-11 rounded-full bg-emerald-600 border-2 border-yellow-400 flex items-center justify-center font-bold text-xs text-center leading-tight shadow-sm">
-            <Image src="/NVUnityLogo.png" alt="NVUnity Logo" width={44} height={44} />
+        <div className="rounded-[2rem] border border-white/10 bg-slate-900/65 p-6 shadow-2xl backdrop-blur-md sm:p-8">
+          <div className="flex items-center gap-3 border-b border-white/10 pb-4">
+            <div className="rounded-2xl bg-white/10 p-3">
+              <Shield className="h-6 w-6 text-[#00C4A7]" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Validate Reservation</h1>
+              <p className="text-sm text-slate-300">Scan a QR code or enter a reservation code manually.</p>
+            </div>
+          </div>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1fr]">
+            <div className="space-y-4 rounded-[2rem] border border-white/10 bg-white/5 p-5">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-white">QR Scanner</h2>
+                <button
+                  type="button"
+                  onClick={() => setValidationScannerActive((current) => !current)}
+                  className="rounded-full bg-[#00C4A7] px-4 py-2 text-sm font-bold text-[#0B1F3A] transition hover:bg-[#00b398]"
+                >
+                  {validationScannerActive ? "Stop Scanner" : "Start Scanner"}
+                </button>
+              </div>
+
+              <div id="reservation-qr-scanner" className="min-h-[320px] overflow-hidden rounded-[1.5rem] border border-white/10 bg-slate-950/40" />
+
+              <div className="space-y-3">
+                <label className="text-sm font-semibold text-slate-200">Reservation code or QR payload</label>
+                <input
+                  value={validationCode}
+                  onChange={(event) => setValidationCode(event.target.value)}
+                  type="text"
+                  placeholder="Scan a QR code or type the reservation code"
+                  className="w-full rounded-2xl border border-slate-700 bg-slate-950/50 px-4 py-3 text-white outline-none transition focus:border-[#00C4A7]"
+                />
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void onValidate(validationCode)}
+                    className="rounded-2xl bg-white px-4 py-3 text-sm font-bold text-[#0B1F3A] transition hover:bg-slate-100"
+                  >
+                    {validationLoading ? "Validating..." : "Validate Code"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setValidationCode("");
+                      setValidationMessage("");
+                      setValidationResult(null);
+                    }}
+                    className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 text-sm font-bold text-white transition hover:bg-white/15"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-[2rem] border border-white/10 bg-white/5 p-5">
+              <h2 className="text-lg font-bold text-white">Validation Result</h2>
+
+              {validationMessage ? (
+                <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4 text-sm text-slate-200">{validationMessage}</div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-white/10 bg-slate-950/30 p-4 text-sm text-slate-300">
+                  Scan a QR code or enter a reservation code to verify the booking.
+                </div>
+              )}
+
+              {validationResult ? (
+                <div className="space-y-3 rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-slate-100">
+                  <p><span className="font-semibold text-white">Code:</span> {validationResult.reservation_code}</p>
+                  <p><span className="font-semibold text-white">Facility:</span> {validationResult.facility_name}</p>
+                  <p><span className="font-semibold text-white">Date:</span> {formatReservationDate(validationResult.reservation_date)}</p>
+                  <p><span className="font-semibold text-white">Time:</span> {formatReservationRange(validationResult.reservation_time, validationResult.reservation_end_time)}</p>
+                  <p><span className="font-semibold text-white">Type:</span> {validationResult.reservation_type}</p>
+                  <p><span className="font-semibold text-white">Total:</span> {formatCurrency(validationResult.total_price)}</p>
+                  <p><span className="font-semibold text-white">Status:</span> {validationResult.status}</p>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ReserveFacilitiesStep({
+  selectedFacility,
+  setSelectedFacility,
+  selectedDate,
+  setSelectedDate,
+  selectedTime,
+  setSelectedTime,
+  setSelectedDurationMinutes,
+  formState,
+  setFormState,
+  loadingReservations,
+  reservationError,
+  availableFacilities,
+  availableTimeSlots,
+  availableDurationOptions,
+  allScheduledReservations,
+  effectiveSelectedTime,
+  effectiveSelectedEndTime,
+  effectiveSelectedDurationMinutes,
+  effectiveSelectedPricePerHour,
+  effectiveSelectedTotalPrice,
+  onBack,
+  onSubmit,
+}: {
+  selectedFacility: Facility;
+  setSelectedFacility: React.Dispatch<React.SetStateAction<Facility>>;
+  selectedDate: string;
+  setSelectedDate: React.Dispatch<React.SetStateAction<string>>;
+  selectedTime: string;
+  setSelectedTime: React.Dispatch<React.SetStateAction<string>>;
+  setSelectedDurationMinutes: React.Dispatch<React.SetStateAction<number>>;
+  formState: ReservationFormState;
+  setFormState: React.Dispatch<React.SetStateAction<ReservationFormState>>;
+  loadingReservations: boolean;
+  reservationError: string;
+  availableFacilities: Array<Facility & { bookedCount: number; openSlots: number }>;
+  availableTimeSlots: string[];
+  availableDurationOptions: number[];
+  allScheduledReservations: ReservationRecord[];
+  effectiveSelectedTime: string;
+  effectiveSelectedEndTime: string;
+  effectiveSelectedDurationMinutes: number;
+  effectiveSelectedPricePerHour: number;
+  effectiveSelectedTotalPrice: number;
+  onBack: () => void;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+}) {
+  const selectedFacilityDetails = availableFacilities.find((facility) => facility.name === selectedFacility.name) ?? {
+    ...selectedFacility,
+    bookedCount: 0,
+    openSlots: generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime).length,
+  };
+
+  return (
+    <div className="h-full w-full flex flex-col lg:flex-row gap-6 p-6 sm:p-10 max-w-7xl mx-auto overflow-y-auto">
+      <div className="lg:w-[38%] flex flex-col justify-between rounded-[2rem] bg-slate-900/55 border border-slate-700/50 p-6 sm:p-8 backdrop-blur-md">
+        <div className="space-y-6">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={onBack}
+              className="p-3.5 bg-slate-800/80 border border-slate-700 hover:bg-slate-700/90 rounded-2xl text-white active:scale-95 transition-all cursor-pointer"
+            >
+              <ArrowLeft className="w-6 h-6" />
+            </button>
+            <div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-white">Reserve Facilities</h2>
+              <p className="text-sm text-slate-300">Choose an available facility and time slot</p>
+            </div>
+          </div>
+
+          <div className="rounded-3xl border border-slate-700/60 bg-slate-800/40 p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs uppercase tracking-[0.2em] text-teal-300/80">Selected facility</p>
+                <h3 className="text-2xl font-bold text-white mt-1">{selectedFacilityDetails.name}</h3>
+              </div>
+              <span className="px-3 py-1 rounded-full text-xs font-semibold border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
+                {selectedFacilityDetails.openSlots} open
+              </span>
+            </div>
+
+            <div className="space-y-3 text-sm text-slate-200">
+              <p className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#00C4A7]" />
+                {selectedFacilityDetails.hours}
+              </p>
+              <p className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#00C4A7]" />
+                {selectedFacilityDetails.capacity}
+              </p>
+              <p className="flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-[#00C4A7]" />
+                {selectedFacilityDetails.location}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs uppercase tracking-[0.2em] text-slate-400 mb-3">Available times</p>
+              <div className="flex flex-wrap gap-2">
+                {availableTimeSlots.map((time) => {
+                  const isActive = effectiveSelectedTime === time;
+
+                  return (
+                    <button
+                      key={time}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTime(time);
+                        setSelectedDurationMinutes(60);
+                      }}
+                      className={`px-3 py-2 rounded-xl text-sm font-semibold transition-all border ${
+                        isActive
+                          ? "bg-[#00C4A7] text-[#0B1F3A] border-[#00C4A7]"
+                          : "bg-slate-800/60 text-slate-200 border-slate-700 hover:border-[#00C4A7]/60"
+                      }`}
+                    >
+                      {time}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-3 text-xs text-slate-400">Choose a start time, then select how long you want to reserve the facility.</p>
+            </div>
+
+            <div>
+              <p className="text-xs uppercase tracking-[0.2em] text-slate-400 mb-3">Duration</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {availableDurationOptions.map((duration) => {
+                  const isActive = effectiveSelectedDurationMinutes === duration;
+
+                  return (
+                    <button
+                      key={duration}
+                      type="button"
+                      onClick={() => setSelectedDurationMinutes(duration)}
+                      className={`rounded-2xl border px-3 py-3 text-sm font-semibold transition-all ${
+                        isActive
+                          ? "border-[#00C4A7] bg-[#00C4A7] text-[#0B1F3A]"
+                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-[#00C4A7]/60"
+                      }`}
+                    >
+                      {formatDurationLabel(duration)}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-3 text-xs text-slate-400">End time is calculated automatically from the selected duration and the facility closing time.</p>
+            </div>
           </div>
 
           <div>
-            <h1 className="text-xl sm:text-3xl font-extrabold tracking-wide">
-              NVUnity Facility Schedule
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-300 font-medium">
-              Northview II Homeowners Association
-            </p>
+            <p className="text-sm font-semibold text-slate-200 mb-3">Available facilities</p>
+            <div className="space-y-3">
+              {availableFacilities.map((facility) => {
+                const isSelected = selectedFacility.name === facility.name;
+
+                return (
+                  <button
+                    key={facility.name}
+                    type="button"
+                    onClick={() => setSelectedFacility(facility)}
+                    className={`w-full text-left p-4 rounded-2xl border transition-all ${
+                      isSelected
+                        ? "bg-[#00C4A7]/15 border-[#00C4A7]/60"
+                        : "bg-slate-800/35 border-slate-700/60 hover:border-[#00C4A7]/35"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h4 className="font-bold text-white">{facility.name}</h4>
+                        <p className="text-xs text-slate-300 mt-1">{facility.location}</p>
+                      </div>
+                      <span className="text-xs font-semibold text-emerald-300">Open</span>
+                    </div>
+                    <p className="text-xs text-slate-300 mt-3 flex items-center gap-2">
+                      <BadgeInfo className="w-4 h-4 text-[#00C4A7]" />
+                      {facility.hours} · {facility.capacity} · {formatCurrency(
+                        formState.reservationType === "Visitor" ? facility.visitorHourlyRate : facility.residentHourlyRate,
+                      )}/hr
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Live Time Display */}
-        <div className="flex items-center gap-3 text-right">
-          <Clock className="w-8 h-8 text-white stroke-[1.8]" />
-          <div className="flex flex-col">
-            <span className="text-xl sm:text-2xl font-mono font-bold tracking-wider leading-none">
-              {timeString}
-            </span>
-            <span className="text-xs text-slate-400 mt-1">{dateString}</span>
+        <button
+          type="button"
+          onClick={onBack}
+          className="mt-6 w-full py-4 bg-white text-[#0B1F3A] hover:bg-slate-100 font-bold text-lg rounded-2xl shadow-lg active:scale-[0.98] transition-all cursor-pointer"
+        >
+          Return to Home
+        </button>
+      </div>
+
+      <div className="lg:flex-1 flex flex-col gap-6">
+        <form
+          onSubmit={onSubmit}
+          className="rounded-[2rem] bg-white text-slate-900 p-6 sm:p-8 shadow-2xl border border-slate-200/70 space-y-6"
+        >
+          <div className="flex items-center gap-3 pb-4 border-b border-slate-200">
+            <div className="p-3 rounded-2xl bg-[#0B1F3A] text-white">
+              <Calendar className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-xl sm:text-2xl font-bold text-[#0B1F3A]">Reservation details</h3>
+              <p className="text-sm text-slate-500">Residents and visitors may reserve facilities</p>
+            </div>
           </div>
-        </div>
-      </header>
 
-      {/* Main Schedule Columns */}
-      <main className="flex-1 p-6 sm:p-10 max-w-7xl mx-auto w-full flex flex-col justify-between gap-6">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full">
-          {scheduleData.map((col, idx) => (
-            <div key={idx} className="flex flex-col">
-              {/* Column Header */}
-              <div className="bg-[#0B1F3A] text-white py-4 px-6 rounded-t-2xl text-center shadow-md">
-                <h2 className="font-mono text-xl font-bold tracking-wider">
-                  {col.facility}
-                </h2>
-              </div>
+          {reservationError && (
+            <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+              {reservationError}
+            </div>
+          )}
 
-              {/* Slots List */}
-              <div className="bg-white rounded-b-2xl p-4 shadow-sm space-y-3 flex-1">
-                {col.slots.map((slot, sIdx) => {
-                  if (slot.type === "active") {
-                    return (
-                      <div
-                        key={sIdx}
-                        className="bg-[#00C4A7] text-white p-4 rounded-xl relative shadow-sm"
-                      >
-                        <div className="flex justify-between items-start">
-                          <span className="font-mono text-2xl font-bold tracking-wider">
-                            {slot.time}
-                          </span>
-                          {slot.isNow && (
-                            <span className="text-xs font-medium flex items-center gap-1 opacity-90">
-                              <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                              Now
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-sm font-semibold mt-1 opacity-95">
-                          {slot.status}
-                        </p>
-                      </div>
-                    );
-                  }
+          {loadingReservations && (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
+              Loading current reservations...
+            </div>
+          )}
 
-                  if (slot.type === "reserved") {
-                    return (
-                      <div
-                        key={sIdx}
-                        className="bg-[#FFF4C9] border border-[#F3E29F] p-4 rounded-xl shadow-sm"
-                      >
-                        <span className="font-mono text-2xl font-bold text-slate-900 tracking-wider block">
-                          {slot.time}
-                        </span>
-                        <p className="text-sm font-bold text-[#4D9235] mt-1">
-                          {slot.status}
-                        </p>
-                      </div>
-                    );
-                  }
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2 sm:col-span-2">
+              <label className="text-sm font-semibold text-[#0B1F3A]">Reservation Type *</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {reservationTypeOptions.map((option) => {
+                  const isSelected = formState.reservationType === option.value;
 
                   return (
-                    <div
-                      key={sIdx}
-                      className="bg-[#EDEDED] p-4 rounded-xl shadow-sm"
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setFormState((current) => ({ ...current, reservationType: option.value }))}
+                      className={`text-left p-4 rounded-2xl border transition-all ${
+                        isSelected
+                          ? "bg-[#00C4A7]/10 border-[#00C4A7]"
+                          : "bg-slate-50 border-slate-200 hover:border-[#00C4A7]/40"
+                      }`}
                     >
-                      <span className="font-mono text-2xl font-bold text-slate-900 tracking-wider block">
-                        {slot.time}
-                      </span>
-                      <p className="text-sm font-bold text-[#4D9235] mt-1">
-                        {slot.status}
-                      </p>
-                    </div>
+                      <p className="font-bold text-[#0B1F3A]">{option.label}</p>
+                      <p className="text-xs text-slate-500 mt-1">{option.description}</p>
+                    </button>
                   );
                 })}
               </div>
             </div>
-          ))}
-        </div>
 
-        {/* Bottom Navigation Button */}
-        <button
-          type="button"
-          onClick={onBack}
-          className="w-full py-4 bg-[#0B1F3A] hover:bg-[#0f294d] text-white font-bold text-lg rounded-2xl shadow-lg active:scale-[0.98] transition-all cursor-pointer mt-2"
-        >
-          Return to Home
-        </button>
-      </main>
-    </div>
-  );
-}
+            <div className="space-y-2">
+              <label className="text-sm font-semibold text-[#0B1F3A]">Full Name *</label>
+              <input
+                required
+                value={formState.fullName}
+                onChange={(event) => setFormState((current) => ({ ...current, fullName: event.target.value }))}
+                type="text"
+                placeholder="Juan Dela Cruz"
+                className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-semibold text-[#0B1F3A]">Email Address *</label>
+              <input
+                required
+                value={formState.email}
+                onChange={(event) => setFormState((current) => ({ ...current, email: event.target.value }))}
+                type="email"
+                placeholder="jane@example.com"
+                className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-semibold text-[#0B1F3A]">Phone Number</label>
+              <input
+                value={formState.phone}
+                onChange={(event) => setFormState((current) => ({ ...current, phone: event.target.value }))}
+                type="tel"
+                placeholder="09123456789"
+                className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-semibold text-[#0B1F3A]">Unit / Host Unit</label>
+              <input
+                value={formState.unitNumber}
+                onChange={(event) => setFormState((current) => ({ ...current, unitNumber: event.target.value }))}
+                type="text"
+                placeholder="Optional for visitors"
+                className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-semibold text-[#0B1F3A]">Reservation Date *</label>
+              <input
+                required
+                value={selectedDate}
+                onChange={(event) => setSelectedDate(event.target.value)}
+                type="date"
+                className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-semibold text-[#0B1F3A]">Time Slot *</label>
+              <select
+                required
+                value={selectedTime}
+                onChange={(event) => setSelectedTime(event.target.value)}
+                className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+              >
+                <option value="" disabled>
+                  Select an available time
+                </option>
+                {availableTimeSlots.map((time) => (
+                  <option key={time} value={time}>
+                    {time}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
-/* ============================================================================
-   4. Visitor Registration Form Step
-   ============================================================================ */
-function FormStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
-  return (
-    <div className="h-full w-full flex flex-col justify-between p-6 sm:p-10 max-w-4xl mx-auto overflow-y-auto">
-      {/* Form Header */}
-      <div className="flex items-center justify-between pb-4 border-b border-slate-700/60">
-        <div className="flex items-center gap-4">
+          <div className="space-y-2">
+            <label className="text-sm font-semibold text-[#0B1F3A]">Purpose of Reservation *</label>
+            <textarea
+              required
+              value={formState.purpose}
+              onChange={(event) => setFormState((current) => ({ ...current, purpose: event.target.value }))}
+              placeholder="e.g. Birthday gathering, family meeting, sports practice"
+              rows={4}
+              className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all resize-none"
+            />
+          </div>
+
+          <div className="rounded-3xl bg-slate-50 border border-slate-200 p-5 space-y-3">
+            <h4 className="text-sm font-bold text-[#0B1F3A]">Reservation summary</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-slate-600">
+              <p><span className="font-semibold text-slate-900">Facility:</span> {selectedFacility.name}</p>
+              <p><span className="font-semibold text-slate-900">Time:</span> {formatReservationRange(effectiveSelectedTime, effectiveSelectedEndTime) || "Select a slot"}</p>
+              <p><span className="font-semibold text-slate-900">Duration:</span> {formatDurationLabel(effectiveSelectedDurationMinutes || 0)}</p>
+              <p><span className="font-semibold text-slate-900">Rate:</span> {formatCurrency(effectiveSelectedPricePerHour)}/hr</p>
+              <p><span className="font-semibold text-slate-900">Estimated Total:</span> {formatCurrency(effectiveSelectedTotalPrice)}</p>
+              <p><span className="font-semibold text-slate-900">Date:</span> {selectedDate ? formatReservationDate(selectedDate) : "Select a date"}</p>
+              <p><span className="font-semibold text-slate-900">Type:</span> {formState.reservationType}</p>
+            </div>
+          </div>
+
           <button
-            type="button"
-            onClick={onBack}
-            className="p-3.5 bg-slate-800/60 border border-slate-700 hover:bg-slate-700/80 rounded-2xl text-white active:scale-95 transition-all cursor-pointer"
+            type="submit"
+            className="w-full py-4 bg-[#00C4A7] hover:bg-[#00b398] active:scale-[0.98] text-[#0B1F3A] font-extrabold text-xl rounded-2xl shadow-xl transition-all cursor-pointer"
           >
-            <ArrowLeft className="w-6 h-6" />
+            Submit Reservation Request
           </button>
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-white">Visitor Registration</h2>
-            <p className="text-sm text-slate-300">Enter your details to generate an entry pass</p>
+        </form>
+
+        <div className="rounded-[2rem] bg-white/95 text-slate-900 p-6 sm:p-8 shadow-xl border border-slate-200/70">
+          <div className="flex items-center justify-between gap-4 mb-5 pb-4 border-b border-slate-200">
+            <div>
+              <h3 className="text-xl font-bold text-[#0B1F3A]">Current scheduled reservations</h3>
+              <p className="text-sm text-slate-500">All current facility reservations across dates</p>
+            </div>
+            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#0B1F3A] text-white">
+              {allScheduledReservations.length} total
+            </span>
+          </div>
+
+          <div className="space-y-3 max-h-[18rem] overflow-y-auto pr-1">
+            {allScheduledReservations.length > 0 ? (
+              allScheduledReservations.map((reservation) => (
+                <div
+                  key={`${reservation.facility_name}-${reservation.reservation_date}-${reservation.reservation_time}-${reservation.unit_number ?? reservation.email}`}
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
+                >
+                  <div>
+                    <p className="text-sm font-bold text-[#0B1F3A]">{reservation.facility_name}</p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {formatReservationDate(reservation.reservation_date)} • {reservation.full_name} • {reservation.unit_number || reservation.reservation_type}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 text-sm font-semibold text-slate-700">
+                    <span>{formatReservationRange(reservation.reservation_time, reservation.reservation_end_time)}</span>
+                    <span>{formatCurrency(reservation.total_price)}</span>
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-bold ${
+                        reservation.status === "Confirmed"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-slate-200 text-slate-700"
+                      }`}
+                    >
+                      {reservation.status}
+                    </span>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                No scheduled reservations yet.
+              </div>
+            )}
           </div>
         </div>
       </div>
-
-      {/* Touch-Optimized Form */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          onNext();
-        }}
-        className="grid grid-cols-1 sm:grid-cols-2 gap-5 my-auto py-6"
-      >
-        {/* 1. Name Section */}
-        <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {/* First Name */}
-          <div className="space-y-2">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <User className="w-4 h-4 text-[#00C4A7]" /> First Name *
-            </label>
-            <input
-              required
-              type="text"
-              placeholder="e.g. Juan"
-              className="w-full px-5 py-4 bg-slate-800/60 border border-slate-700 rounded-2xl text-lg text-white placeholder-slate-400 outline-none focus:border-[#00C4A7] focus:ring-1 focus:ring-[#00C4A7]"
-            />
-          </div>
-
-          {/* Middle Name */}
-          <div className="space-y-2">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <User className="w-4 h-4 text-[#00C4A7]" /> Middle Name
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. Pedro"
-              className="w-full px-5 py-4 bg-slate-800/60 border border-slate-700 rounded-2xl text-lg text-white placeholder-slate-400 outline-none focus:border-[#00C4A7] focus:ring-1 focus:ring-[#00C4A7]"
-            />
-          </div>
-
-          {/* Last Name */}
-          <div className="space-y-2">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <User className="w-4 h-4 text-[#00C4A7]" /> Last Name *
-            </label>
-            <input
-              required
-              type="text"
-              placeholder="e.g. Dela Cruz"
-              className="w-full px-5 py-4 bg-slate-800/60 border border-slate-700 rounded-2xl text-lg text-white placeholder-slate-400 outline-none focus:border-[#00C4A7] focus:ring-1 focus:ring-[#00C4A7]"
-            />
-          </div>
-        </div>
-
-        <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {/* Mobile Number */}
-          <div className="space-y-2">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <Phone className="w-4 h-4 text-[#00C4A7]" /> Mobile Number *
-            </label>
-            <input
-              required
-              type="tel"
-              placeholder="+1 (555) 000-0000"
-              className="w-full px-5 py-4 bg-slate-800/60 border border-slate-700 rounded-2xl text-lg text-white placeholder-slate-400 outline-none focus:border-[#00C4A7] focus:ring-1 focus:ring-[#00C4A7]"
-            />
-          </div>
-
-          {/* Unit / House # */}
-          <div className="space-y-2">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <Home className="w-4 h-4 text-[#00C4A7]" /> Unit / House # *
-            </label>
-            <input
-              required
-              type="text"
-              placeholder="e.g. Unit 4B - Block 12"
-              className="w-full px-5 py-4 bg-slate-800/60 border border-slate-700 rounded-2xl text-lg text-white placeholder-slate-400 outline-none focus:border-[#00C4A7] focus:ring-1 focus:ring-[#00C4A7]"
-            />
-          </div>
-
-          {/* Vehicle Plate */}
-          <div className="space-y-2">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <Car className="w-4 h-4 text-[#00C4A7]" /> Vehicle Plate (Optional)
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. ABC-1234"
-              className="w-full px-5 py-4 bg-slate-800/60 border border-slate-700 rounded-2xl text-lg text-white placeholder-slate-400 outline-none focus:border-[#00C4A7] focus:ring-1 focus:ring-[#00C4A7]"
-            />
-          </div>
-
-          {/* Purpose of Visit */}
-          <div className="sm:col-span-3 space-y-2">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#00C4A7]" /> Purpose of Visit *
-            </label>
-            <input
-              required
-              type="text"
-              placeholder="e.g. Visiting a friend, attending a meeting, etc."
-              className="w-full px-5 py-4 bg-slate-800/60 border border-slate-700 rounded-2xl text-lg text-white placeholder-slate-400 outline-none focus:border-[#00C4A7] focus:ring-1 focus:ring-[#00C4A7]"
-            />
-          </div>
-
-          {/* ID Photo Capture */}
-          <div className="sm:col-span-3 space-y-2 pt-2">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <Camera className="w-4 h-4 text-[#00C4A7]" /> ID Photo Capture *
-            </label>
-
-            <div className="w-full border-2 border-dashed border-slate-700/80 hover:border-[#00C4A7]/60 bg-slate-800/40 rounded-2xl p-6 flex flex-col items-center justify-center gap-3 transition-colors">
-              <Camera className="w-10 h-10 text-slate-300" />
-              <p className="text-sm sm:text-base text-slate-300 font-medium text-center">
-                Position Yourself in Front of Camera
-              </p>
-              <button
-                type="button"
-                className="mt-1 px-8 py-3 bg-[#0B1F3A] hover:bg-[#0f294d] active:scale-95 border border-slate-700 text-white font-bold rounded-xl text-base transition-all shadow-md cursor-pointer"
-              >
-                Capture Photo
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Submit Button */}
-        <div className="sm:col-span-2 pt-2">
-          <button
-            type="submit"
-            className="w-full py-5 bg-[#00C4A7] hover:bg-[#00b398] active:scale-[0.98] text-[#0B1F3A] font-extrabold text-xl rounded-2xl shadow-xl transition-all cursor-pointer"
-          >
-            Submit & Generate Pass
-          </button>
-        </div>
-      </form>
     </div>
   );
 }
 
-/* ============================================================================
-   5. Confirmation Step
-   ============================================================================ */
-function ConfirmationStep({ onReset }: { onReset: () => void }) {
+function ConfirmationStep({
+  submission,
+  onReset,
+}: {
+  submission: SubmissionReceipt | null;
+  onReset: () => void;
+}) {
   return (
-    <div className="h-full w-full flex flex-col justify-between items-center p-6 sm:p-10 text-center max-w-2xl mx-auto">
+    <div className="h-full w-full flex flex-col justify-between items-center p-6 sm:p-10 text-center max-w-4xl mx-auto overflow-y-auto">
       <div className="h-4 sm:h-8" />
 
       <div className="my-auto space-y-6 w-full">
-        {/* Checkmark */}
         <div className="inline-flex p-6 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 animate-bounce">
           <CheckCircle className="w-20 h-20 sm:w-24 sm:h-24" />
         </div>
 
         <div className="space-y-2">
-          <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Access Granted!</h2>
+          <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Reservation Confirmed!</h2>
           <p className="text-slate-300 text-base sm:text-lg">
-            Your visitor entry pass has been registered and sent to your host.
+            Your reservation has been created and your QR receipt is ready for validation.
           </p>
         </div>
 
-        {/* Digital Pass Badge */}
-        <div className="bg-slate-800/60 border border-slate-700/80 p-6 rounded-3xl text-left space-y-3 font-mono backdrop-blur-md">
-          <div className="flex justify-between border-b border-slate-700 pb-3 text-slate-400 text-base">
-            <span>PASS NUMBER</span>
-            <span className="text-[#00C4A7] font-bold">VK-89204</span>
+        {submission ? (
+          <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-6 items-stretch">
+            <div className="bg-white text-slate-900 rounded-[2rem] p-6 shadow-2xl border border-slate-200 flex items-center justify-center">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                <QRCode value={submission.validationUrl} size={220} />
+              </div>
+            </div>
+
+            <div className="bg-slate-800/60 border border-slate-700/80 p-6 sm:p-8 rounded-[2rem] text-left space-y-4 backdrop-blur-md">
+              <div className="flex justify-between gap-4 border-b border-slate-700 pb-3 text-slate-400 text-sm sm:text-base">
+                <span>RESERVATION CODE</span>
+                <span className="text-[#00C4A7] font-bold break-all text-right">{submission.reservation.reservation_code}</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm sm:text-base text-slate-200">
+                <p><span className="font-semibold text-white">Facility:</span> {submission.reservation.facility_name}</p>
+                <p><span className="font-semibold text-white">Date:</span> {formatReservationDate(submission.reservation.reservation_date)}</p>
+                <p><span className="font-semibold text-white">Time:</span> {formatReservationRange(submission.reservation.reservation_time, submission.reservation.reservation_end_time)}</p>
+                <p><span className="font-semibold text-white">Duration:</span> {submission.reservation.reservation_end_time ? `${Math.round((parseTimeToMinutes(submission.reservation.reservation_end_time) - parseTimeToMinutes(submission.reservation.reservation_time)) / 30) * 30}m` : "30m"}</p>
+                <p><span className="font-semibold text-white">Total:</span> {formatCurrency(submission.reservation.total_price)}</p>
+                <p><span className="font-semibold text-white">Type:</span> {submission.reservation.reservation_type}</p>
+                <p><span className="font-semibold text-white">Name:</span> {submission.reservation.full_name}</p>
+                <p><span className="font-semibold text-white">Email:</span> {submission.reservation.email}</p>
+              </div>
+              <div className="rounded-2xl bg-slate-900/60 border border-slate-700 p-4 text-sm text-slate-300">
+                Scan this QR code to open the reservation receipt and validate the booking.
+              </div>
+            </div>
           </div>
-          <div className="flex justify-between text-slate-300 text-base">
-            <span>STATUS</span>
-            <span className="text-emerald-400 font-bold">ACTIVE</span>
+        ) : (
+          <div className="rounded-3xl bg-slate-800/60 border border-slate-700/80 p-6 text-slate-200">
+            Reservation data is unavailable. Please return and submit again.
           </div>
-          <div className="flex justify-between text-slate-300 text-base">
-            <span>VALID UNTIL</span>
-            <span>TODAY, 11:59 PM</span>
-          </div>
-        </div>
+        )}
       </div>
 
       <button
