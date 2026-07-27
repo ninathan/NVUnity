@@ -113,6 +113,10 @@ function getTodayDateInputValue() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function isPastDate(dateValue: string) {
+  return dateValue < getTodayDateInputValue();
+}
+
 function extractReservationCode(inputValue: string) {
   const trimmedValue = inputValue.trim();
 
@@ -423,6 +427,11 @@ export default function KioskPage() {
   const handleSubmitReservation = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setReservationError("");
+
+    if (isPastDate(selectedDate)) {
+      setReservationError("Please choose today or a future date for your reservation.");
+      return;
+    }
 
     if (!formState.fullName || !formState.email || !formState.purpose) {
       setReservationError("Please complete the required fields.");
@@ -1080,6 +1089,7 @@ function ReserveFacilitiesStep({
                 value={selectedDate}
                 onChange={(event) => setSelectedDate(event.target.value)}
                 type="date"
+                min={getTodayDateInputValue()}
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
               />
             </div>
