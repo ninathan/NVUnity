@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, Funnel, Download } from 'lucide-react'
 import { Sidebar } from '@/components/sideBar';
@@ -9,21 +9,16 @@ import { searchBar as Searchbar } from '@/components/searchBar';
 
 interface ServiceRequest {
     id: string;
-    type: string;
-    resident: string;
-    status: "in-progress" | "pending" | "completed" | "approved"
-    unit: string;
-    priority: "Low" | "Medium" | "High";
-    date: string;
-
+    request_code?: string;
+    request_type?: string;
+    resident_name?: string;
+    status: "In-Progress" | "Pending" | "Completed" | "Approved";
+    unit_number?: string;
+    priority?: "Low" | "Medium" | "High";
+    created_at?: string;
+    description?: string;
+    photos?: string[] | any[];
 }
-
-const initialRequests: ServiceRequest[] = [
-    { id: "SR-042", type: "Plumbing", resident: "Juan Dela Cruz", unit: "5B", priority: "High", status: "in-progress", date: "2026-05-16" },
-    { id: "SR-041", type: "Electrical", resident: "Maria Santos", unit: "3A", priority: "Medium", status: "pending", date: "2026-05-15" },
-    { id: "SR-040", type: "Maintenance", resident: "Pedro Reyes", unit: "7C", priority: "Low", status: "completed", date: "2026-05-14" },
-    { id: "SR-039", type: "Landscaping", resident: "Ana Garcia", unit: "2D", priority: "Medium", status: "approved", date: "2026-05-14" },
-]
 
 const priorityStyles = {
     High: "bg-red-50 text-red-500 border-red-100",
@@ -41,11 +36,66 @@ const statusStyles = {
 const page = () => {
 
     const [searchQuery, setSearchQuery] = useState('');
-    const filteredRequests = initialRequests.filter((request) => (
+    const [requests, setRequests] = useState<ServiceRequest[]>([]);
+    const [selectedRequest, setSelectedRequest] = useState<ServiceRequest | null>(null);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        let mounted = true;
+        const load = async () => {
+            setLoading(true);
+            try {
+                const res = await fetch('/api/service-requests');
+                const data = await res.json();
+                // Accept either an array or a supabase-like { data, error } wrapper
+                let items = [];
+                if (Array.isArray(data)) items = data;
+                else if (data && Array.isArray(data.data)) items = data.data;
+                else if (data && !data.error && typeof data === 'object') {
+                    // try to coerce single object into array
+                    items = [data];
+                }
+                if (mounted) setRequests(items);
+            } catch (e) {
+                console.error('Failed loading service requests', e);
+            } finally {
+                if (mounted) setLoading(false);
+            }
+        }
+        load();
+        return () => { mounted = false };
+    }, []);
+
+    const filteredRequests = Array.isArray(requests) ? requests.filter((request) => (
         Object.values(request).some((value) =>
-            value.toLowerCase().includes(searchQuery.toLowerCase())
+            String(value || '').toLowerCase().includes(searchQuery.toLowerCase())
         )
-    ))
+    )) : [];
+
+    const updateStatus = async (id: string, newStatus: string) => {
+        const prev = requests;
+        setRequests((r) => r.map(item => item.id === id ? { ...item, status: newStatus as any } : item));
+        try {
+            const res = await fetch(`/api/service-requests/${id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: newStatus })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err?.error || 'Failed to update status');
+            }
+        } catch (e) {
+            console.error(e);
+            setRequests(prev);
+            alert('Failed to update status');
+        }
+    }
+
+    const formatStatus = (s: string) => {
+        if (!s) return '';
+        return s.split('-').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
+    }
 
     return (
         <div className="flex bg-white  min-h-screen">
@@ -65,6 +115,47 @@ const page = () => {
                         </button>
                     </div>
                 </div>
+                {/* Details modal */}
+                {selectedRequest && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setSelectedRequest(null)}>
+                        <div className="bg-white rounded-lg max-w-3xl w-full p-6" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex justify-between items-start">
+                                <div>
+                                    <h2 className="text-xl font-bold">{selectedRequest.request_code || selectedRequest.id}</h2>
+                                    <p className="text-sm text-gray-500">{selectedRequest.request_type}</p>
+                                </div>
+                                <button className="text-gray-500" onClick={() => setSelectedRequest(null)}>Close</button>
+                            </div>
+                            <div className="mt-4 grid grid-cols-2 gap-4">
+                                <div>
+                                    <p className="text-sm text-gray-600"><strong>Resident:</strong> {selectedRequest.resident_name || '—'}</p>
+                                    <p className="text-sm text-gray-600 mt-1"><strong>Unit:</strong> {selectedRequest.unit_number || '—'}</p>
+                                    <p className="text-sm text-gray-600 mt-1"><strong>Priority:</strong> {selectedRequest.priority || 'Medium'}</p>
+                                    <p className="text-sm text-gray-600 mt-1"><strong>Status:</strong> {formatStatus(selectedRequest.status)}</p>
+                                </div>
+                                <div>
+                                    <p className="text-sm text-gray-600"><strong>Submitted:</strong> {new Date(selectedRequest.created_at || '').toLocaleString()}</p>
+                                </div>
+                            </div>
+
+                            <div className="mt-4">
+                                <h3 className="font-semibold">Description</h3>
+                                <p className="text-sm text-gray-700 mt-1">{selectedRequest.description || 'No description provided.'}</p>
+                            </div>
+
+                            {selectedRequest.photos && selectedRequest.photos.length > 0 && (
+                                <div className="mt-4">
+                                    <h3 className="font-semibold">Photos</h3>
+                                    <div className="mt-2 grid grid-cols-3 gap-2">
+                                        {selectedRequest.photos.map((p: any, i: number) => (
+                                            <img key={i} src={typeof p === 'string' ? p : (p.url || p.path || '')} alt={`photo-${i}`} className="w-full h-28 object-cover rounded-md border" onError={(e)=>{(e.target as HTMLImageElement).style.display='none'}} />
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
                 {/* searchbar */}
                 <div className="flex justify-between items-center [&>div]:max-w-full">
                     <Searchbar placeholder="Search Service Requests..." value={searchQuery} onChange={setSearchQuery} />
@@ -86,28 +177,39 @@ const page = () => {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[#F1F5F9]">
-                                {filteredRequests.length > 0 ? (
+                                {loading ? (
+                                    <tr>
+                                        <td colSpan={7} className="text-center py-12 text-[#94A3B8] text-sm font-medium">Loading...</td>
+                                    </tr>
+                                ) : filteredRequests.length > 0 ? (
                                     filteredRequests.map((request) => {
-                                        const statusStyle = statusStyles[request.status];
-
+                                        const statusStyle = statusStyles[(request.status as keyof typeof statusStyles) || 'pending'] || statusStyles.pending;
                                         return (
-                                            <tr key={request.id} className="hover:bg-[#F8FAFC]/80 transition-colors">
-                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#0B1F3A]">{request.id}</td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{request.type}</td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{request.resident}</td>
-                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#475569]">{request.unit}</td>
+                                            <tr key={request.id} onClick={() => setSelectedRequest(request)} className="hover:bg-[#F8FAFC]/80 transition-colors cursor-pointer">
+                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#0B1F3A]">{request.request_code || request.id}</td>
+                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{request.request_type}</td>
+                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{request.resident_name}</td>
+                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#475569]">{request.unit_number}</td>
                                                 <td className="px-6 py-4.5">
-                                                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold border ${priorityStyles[request.priority]}`}>
-                                                        {request.priority}
+                                                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold border ${priorityStyles[request.priority || 'Medium']}`}>
+                                                        {request.priority || 'Medium'}
                                                     </span>
                                                 </td>
                                                 <td className="px-6 py-4.5">
-                                                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold min-w-[96px] justify-center select-none ${statusStyle.bg} ${statusStyle.text}`}>
-                                                        <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
-                                                        <span className="capitalize">{request.status}</span>
-                                                    </span>
+                                                    <div className="flex items-center gap-2">
+                                                        <select onClick={(e)=>e.stopPropagation()} value={request.status} onChange={(e) => updateStatus(request.id, e.target.value)} className="rounded-md border px-2 py-1 text-sm">
+                                                            <option value="Pending">Pending</option>
+                                                            <option value="In-Progress">In-Progress</option>
+                                                            <option value="Completed">Completed</option>
+                                                            <option value="Approved">Approved</option>
+                                                        </select>
+                                                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold min-w-[96px] justify-center select-none ${statusStyle.bg} ${statusStyle.text}`}>
+                                                            <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
+                                                            <span>{formatStatus(request.status)}</span>
+                                                        </span>
+                                                    </div>
                                                 </td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#64748B]">{request.date}</td>
+                                                <td className="px-6 py-4.5 text-sm font-medium text-[#64748B]">{new Date(request.created_at || '').toLocaleDateString()}</td>
                                             </tr>
                                         );
                                     })

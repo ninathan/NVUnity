@@ -32,10 +32,10 @@ const priorityStyles = {
 };
 
 const statusStyles = {
-    "in-progress": { bg: "bg-[#E0F2FE]", text: "text-[#0369A1]", dot: "bg-[#0284C7]" },
-    pending: { bg: "bg-[#FFFBEB]", text: "text-[#B45309]", dot: "bg-[#D97706]" },
-    completed: { bg: "bg-[#E2E8F0]", text: "text-[#334155]", dot: "bg-[#475569]" },
-    approved: { bg: "bg-[#00C4A7]", text: "text-white", dot: "bg-white" },
+    "In-Progress": { bg: "bg-[#E0F2FE]", text: "text-[#0369A1]", dot: "bg-[#0284C7]" },
+    "Pending": { bg: "bg-[#FFFBEB]", text: "text-[#B45309]", dot: "bg-[#D97706]" },
+    "Completed": { bg: "bg-[#E2E8F0]", text: "text-[#334155]", dot: "bg-[#475569]" },
+    "Approved": { bg: "bg-[#00C4A7]", text: "text-white", dot: "bg-white" },
 };
 
 const page = () => {
