@@ -1,130 +1,517 @@
 "use client";
 
-import React from 'react'
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { Search, Funnel, Download } from 'lucide-react'
-import { Sidebar } from '@/components/sideBar';
-import { searchBar as Searchbar } from '@/components/searchBar';
+import { useEffect, useMemo, useState } from "react";
+import { Search, Funnel, Download, MapPinned, X, LocateFixed, ClipboardList, AlertTriangle, RefreshCw } from "lucide-react";
+import { Sidebar } from "@/components/sideBar";
+import { searchBar as Searchbar } from "@/components/searchBar";
 
-interface ServiceRequest {
+type IncidentStatus = "Received" | "In Progress" | "Completed" | "Cancelled";
+
+interface IncidentReport {
     id: string;
-    type: string;
-    ReportedBy: string;
-    status: "in-progress" | "pending" | "completed" | "approved"
-    unit: string;
-    priority: "Low" | "Medium" | "High";
-    date: string;
-
+    incident_code: string;
+    incident_type: string;
+    occurred_at: string;
+    location: string;
+    location_coordinates: string | null;
+    description: string;
+    photos: string[];
+    status: IncidentStatus;
+    created_by: string | null;
+    reporter_label: string;
+    created_at: string;
 }
 
-const initialRequests: ServiceRequest[] = [
-    { id: "INC-001", type: "Noise Complaint", ReportedBy: "Juan Dela Cruz", unit: "5B", priority: "High", status: "in-progress", date: "2026-05-16" },
-    { id: "INC-002", type: "Security Concern", ReportedBy: "Maria Santos", unit: "3A", priority: "Medium", status: "pending", date: "2026-05-15" },
-    { id: "INC-003", type: "Property Damage", ReportedBy: "Pedro Reyes", unit: "7C", priority: "Low", status: "completed", date: "2026-05-14" },
-    { id: "INC-004", type: "Safety Issue", ReportedBy: "Ana Garcia", unit: "2D", priority: "Medium", status: "approved", date: "2026-05-14" },
-]
+type ParsedCoordinates = { latitude: number; longitude: number };
 
-const priorityStyles = {
-    High: "bg-red-50 text-red-500 border-red-100",
-    Medium: "bg-amber-50 text-amber-500 border-amber-100",
-    Low: "bg-slate-100 text-slate-400 border-slate-200",
+const statusStyles: Record<IncidentStatus, { bg: string; text: string; dot: string }> = {
+    Received: { bg: "bg-[#FFFBEB]", text: "text-[#B45309]", dot: "bg-[#D97706]" },
+    "In Progress": { bg: "bg-[#E0F2FE]", text: "text-[#0369A1]", dot: "bg-[#0284C7]" },
+    Completed: { bg: "bg-[#ECFDF5]", text: "text-[#047857]", dot: "bg-[#10B981]" },
+    Cancelled: { bg: "bg-[#FEE2E2]", text: "text-[#B91C1C]", dot: "bg-[#EF4444]" },
 };
 
-const statusStyles = {
-    "In-Progress": { bg: "bg-[#E0F2FE]", text: "text-[#0369A1]", dot: "bg-[#0284C7]" },
-    "Pending": { bg: "bg-[#FFFBEB]", text: "text-[#B45309]", dot: "bg-[#D97706]" },
-    "Completed": { bg: "bg-[#E2E8F0]", text: "text-[#334155]", dot: "bg-[#475569]" },
-    "Approved": { bg: "bg-[#00C4A7]", text: "text-white", dot: "bg-white" },
-};
+const statusOptions: IncidentStatus[] = ["Received", "In Progress", "Completed", "Cancelled"];
 
-const page = () => {
+function formatDateTime(value: string) {
+    return new Date(value).toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+    });
+}
 
-    const [searchQuery, setSearchQuery] = useState('');
-    const filteredRequests = initialRequests.filter((request) => (
-        Object.values(request).some((value) =>
-            value.toLowerCase().includes(searchQuery.toLowerCase())
-        )
-    ))
+function parseCoordinates(value: string | null): ParsedCoordinates | null {
+    if (!value) return null;
+
+    const trimmed = value.trim();
+
+    try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (Array.isArray(parsed) && parsed.length >= 2) {
+            const latitude = Number(parsed[0]);
+            const longitude = Number(parsed[1]);
+            if (Number.isFinite(latitude) && Number.isFinite(longitude)) return { latitude, longitude };
+        }
+
+        if (parsed && typeof parsed === "object") {
+            const candidate = parsed as Record<string, unknown>;
+            const latitude = Number(candidate.latitude ?? candidate.lat ?? candidate.y);
+            const longitude = Number(candidate.longitude ?? candidate.lng ?? candidate.lon ?? candidate.x);
+            if (Number.isFinite(latitude) && Number.isFinite(longitude)) return { latitude, longitude };
+        }
+    } catch {
+        // fall through
+    }
+
+    const wktMatch = trimmed.match(/POINT\s*\(\s*([\d.-]+)\s+([\d.-]+)\s*\)/i);
+    if (wktMatch) {
+        const longitude = Number(wktMatch[1]);
+        const latitude = Number(wktMatch[2]);
+        if (Number.isFinite(latitude) && Number.isFinite(longitude)) return { latitude, longitude };
+    }
+
+    const commaParts = trimmed.replace(/[()]/g, "").split(",").map((part) => part.trim());
+    if (commaParts.length >= 2) {
+        const latitude = Number(commaParts[0]);
+        const longitude = Number(commaParts[1]);
+        if (Number.isFinite(latitude) && Number.isFinite(longitude)) return { latitude, longitude };
+    }
+
+    return null;
+}
+
+function mapPosition(coordinates: ParsedCoordinates | null) {
+    if (!coordinates) {
+        return { x: 50, y: 50, label: "No coordinates stored" };
+    }
+
+    const x = Math.max(10, Math.min(90, ((coordinates.longitude + 180) / 360) * 100));
+    const y = Math.max(10, Math.min(90, (1 - (coordinates.latitude + 90) / 180) * 100));
+
+    return { x, y, label: `${coordinates.latitude.toFixed(6)}, ${coordinates.longitude.toFixed(6)}` };
+}
+
+function extractPhotos(value: unknown) {
+    if (!Array.isArray(value)) return [] as string[];
+
+    return value
+        .map((entry) => {
+            if (typeof entry === "string") return entry;
+            if (entry && typeof entry === "object") {
+                const candidate = entry as Record<string, unknown>;
+                const url = candidate.url ?? candidate.path ?? candidate.name ?? candidate.filePath ?? candidate.filename;
+                return typeof url === "string" ? url : "";
+            }
+            return "";
+        })
+        .filter(Boolean);
+}
+
+export default function Page() {
+    const [searchQuery, setSearchQuery] = useState("");
+    const [incidents, setIncidents] = useState<IncidentReport[]>([]);
+    const [selectedIncident, setSelectedIncident] = useState<IncidentReport | null>(null);
+    const [mapIncident, setMapIncident] = useState<IncidentReport | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [savingId, setSavingId] = useState<string | null>(null);
+    const [error, setError] = useState("");
+
+    const loadIncidents = async () => {
+        setLoading(true);
+        setError("");
+
+        try {
+            const response = await fetch("/api/incident-reports", { cache: "no-store" });
+            const payload = await response.json();
+
+            if (!response.ok) {
+                throw new Error(payload.error || "Unable to load incident reports.");
+            }
+
+            setIncidents(Array.isArray(payload.incidents) ? payload.incidents : []);
+        } catch (fetchError) {
+            const message = fetchError instanceof Error ? fetchError.message : "Unable to load incident reports.";
+            setError(message);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        void loadIncidents();
+    }, []);
+
+    const filteredIncidents = useMemo(() => {
+        const query = searchQuery.trim().toLowerCase();
+
+        if (!query) return incidents;
+
+        return incidents.filter((incident) => {
+            return [
+                incident.incident_code,
+                incident.incident_type,
+                incident.reporter_label,
+                incident.location,
+                incident.status,
+                incident.description,
+                incident.location_coordinates ?? "",
+            ]
+                .map((value) => String(value).toLowerCase())
+                .some((value) => value.includes(query));
+        });
+    }, [incidents, searchQuery]);
+
+    const totals = useMemo(() => ({
+        total: incidents.length,
+        received: incidents.filter((incident) => incident.status === "Received").length,
+        active: incidents.filter((incident) => incident.status === "In Progress").length,
+        resolved: incidents.filter((incident) => incident.status === "Completed").length,
+    }), [incidents]);
+
+    const updateStatus = async (incidentId: string, nextStatus: IncidentStatus) => {
+        const previous = incidents;
+        const optimistic = incidents.map((incident) => incident.id === incidentId ? { ...incident, status: nextStatus } : incident);
+        setIncidents(optimistic);
+        setSelectedIncident((current) => (current?.id === incidentId ? { ...current, status: nextStatus } : current));
+        setMapIncident((current) => (current?.id === incidentId ? { ...current, status: nextStatus } : current));
+        setSavingId(incidentId);
+        setError("");
+
+        try {
+            const response = await fetch(`/api/incident-reports/${incidentId}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: nextStatus }),
+            });
+
+            const payload = await response.json();
+
+            if (!response.ok) {
+                throw new Error(payload.error || "Unable to update incident status.");
+            }
+
+            if (payload.incident) {
+                setIncidents((current) => current.map((incident) => incident.id === incidentId ? payload.incident : incident));
+                setSelectedIncident((current) => (current?.id === incidentId ? payload.incident : current));
+                setMapIncident((current) => (current?.id === incidentId ? payload.incident : current));
+            }
+        } catch (updateError) {
+            setIncidents(previous);
+            const message = updateError instanceof Error ? updateError.message : "Unable to update incident status.";
+            setError(message);
+        } finally {
+            setSavingId(null);
+        }
+    };
 
     return (
-        <div className="flex bg-white  min-h-screen">
+        <div className="flex min-h-screen bg-white">
             <Sidebar />
-            <div className="p-10 flex-1 space-y-8">
-                {/* Header Part */}
-                <div className="flex justify-between items-center">
-                    <h1 className="text-4xl font-bold text-[#0B1F3A]">Incident Reports</h1>
+
+            <main className="flex-1 space-y-8 p-10">
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="space-y-1">
+                        <h1 className="text-4xl font-bold text-[#0B1F3A]">Incident Reports</h1>
+                        <p className="text-sm text-[#64748B]">Synced from Supabase. Update status, inspect details, and review the mobile-app coordinates used for geofencing.</p>
+                    </div>
+
                     <div className="flex gap-4">
-                        <button className="flex items-center gap-2 px-4 py-2 bg-[#00C4A7] text-white rounded-lg hover:bg-[#00A88E] transition-colors">
-                            <Funnel className="w-5 h-5" />
+                        <button type="button" onClick={() => void loadIncidents()} className="flex items-center gap-2 rounded-lg bg-[#00C4A7] px-4 py-2 text-white transition-colors hover:bg-[#00A88E]">
+                            <RefreshCw className="h-5 w-5" />
+                            <span>Refresh</span>
+                        </button>
+                        <button className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F3F4F6] px-4 py-2 text-[#0B1F3A] transition-colors hover:bg-[#E2E8F0]">
+                            <Funnel className="h-5 w-5" />
                             <span>Filter</span>
                         </button>
-                        <button className="flex items-center gap-2 px-4 py-2 bg-[#F3F4F6] text-[#0B1F3A] border border-[#E2E8F0] rounded-lg hover:bg-[#E2E8F0] transition-colors">
-                            <Download className="w-5 h-5" />
+                        <button className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F3F4F6] px-4 py-2 text-[#0B1F3A] transition-colors hover:bg-[#E2E8F0]">
+                            <Download className="h-5 w-5" />
                             <span>Export</span>
                         </button>
                     </div>
                 </div>
-                {/* searchbar */}
-                <div className="flex justify-between items-center [&>div]:max-w-full">
-                    <Searchbar placeholder="Search Service Requests..." value={searchQuery} onChange={setSearchQuery} />
+
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+                    <MetricCard label="Total Incidents" value={totals.total} />
+                    <MetricCard label="Received" value={totals.received} />
+                    <MetricCard label="In Progress" value={totals.active} />
+                    <MetricCard label="Completed" value={totals.resolved} />
                 </div>
 
-                {/* Table area */}
-                <div className="bg-white border border-[#E2E8F0] rounded-2xl shadow-sm overflow-hidden">
+                <div className="flex justify-between items-center [&>div]:max-w-full">
+                    <Searchbar placeholder="Search code, type, reporter, location, or status..." value={searchQuery} onChange={setSearchQuery} />
+                </div>
+
+                {error && <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+
+                <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm">
                     <div className="overflow-x-auto">
                         <table className="w-full border-collapse text-left">
                             <thead>
-                                <tr className="bg-[#E2E8F0]/30 border-b border-[#E2E8F0]">
+                                <tr className="border-b border-[#E2E8F0] bg-[#E2E8F0]/30">
                                     <th className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">Incident ID</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Type</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Severity</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Location</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Reported By</th>
+                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Location</th>
+                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Occurred</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Status</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Date</th>
+                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[#F1F5F9]">
-                                {filteredRequests.length > 0 ? (
-                                    filteredRequests.map((request) => {
-                                        const statusStyle = statusStyles[request.status];
+                                {loading ? (
+                                    <tr>
+                                        <td colSpan={7} className="py-12 text-center text-sm text-[#94A3B8]">Loading incident reports...</td>
+                                    </tr>
+                                ) : filteredIncidents.length > 0 ? (
+                                    filteredIncidents.map((incident) => {
+                                        const statusStyle = statusStyles[incident.status];
 
                                         return (
-                                            <tr key={request.id} className="hover:bg-[#F8FAFC]/80 transition-colors">
-                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#0B1F3A]">{request.id}</td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{request.type}</td>
+                                            <tr key={incident.id} className="transition-colors hover:bg-[#F8FAFC]/80">
+                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#0B1F3A]">{incident.incident_code}</td>
                                                 <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">
-                                                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold border ${priorityStyles[request.priority]}`}>
-                                                        {request.priority}
-                                                    </span>
+                                                    <button type="button" onClick={() => setSelectedIncident(incident)} className="text-left font-medium text-[#0B1F3A] hover:text-[#00A88E]">
+                                                        {incident.incident_type}
+                                                    </button>
+                                                    <p className="text-xs text-[#64748B]">Created {formatDateTime(incident.created_at)}</p>
                                                 </td>
-                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#475569]">{request.unit}</td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{request.ReportedBy}</td>
+                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{incident.reporter_label}</td>
+                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#475569]">{incident.location}</td>
+                                                <td className="px-6 py-4.5 text-sm font-medium text-[#64748B]">{formatDateTime(incident.occurred_at)}</td>
                                                 <td className="px-6 py-4.5">
-                                                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold min-w-[96px] justify-center select-none ${statusStyle.bg} ${statusStyle.text}`}>
-                                                        <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
-                                                        <span className="capitalize">{request.status}</span>
-                                                    </span>
+                                                    <select
+                                                        value={incident.status}
+                                                        onChange={(event) => void updateStatus(incident.id, event.target.value as IncidentStatus)}
+                                                        disabled={savingId === incident.id}
+                                                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold outline-none ${statusStyle.bg} ${statusStyle.text}`}
+                                                    >
+                                                        {statusOptions.map((statusOption) => <option key={statusOption} value={statusOption}>{statusOption}</option>)}
+                                                    </select>
                                                 </td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#64748B]">{request.date}</td>
+                                                <td className="px-6 py-4.5">
+                                                    <div className="flex flex-wrap gap-2">
+                                                        <button type="button" onClick={() => setSelectedIncident(incident)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0B1F3A] transition-colors hover:bg-[#F8FAFC]">
+                                                            <ClipboardList className="h-3.5 w-3.5" />
+                                                            Details
+                                                        </button>
+                                                        <button type="button" onClick={() => setMapIncident(incident)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0B1F3A] transition-colors hover:bg-[#F8FAFC]">
+                                                            <MapPinned className="h-3.5 w-3.5" />
+                                                            Geofence
+                                                        </button>
+                                                    </div>
+                                                </td>
                                             </tr>
                                         );
                                     })
                                 ) : (
                                     <tr>
-                                        <td colSpan={7} className="text-center py-12 text-[#94A3B8] text-sm font-medium">
-                                            No matching service requests found.
-                                        </td>
+                                        <td colSpan={7} className="py-12 text-center text-sm font-medium text-[#94A3B8]">No matching incident reports found.</td>
                                     </tr>
                                 )}
                             </tbody>
                         </table>
                     </div>
                 </div>
-            </div>
+            </main>
+
+            {selectedIncident && (
+                <DetailsModal
+                    incident={selectedIncident}
+                    onClose={() => setSelectedIncident(null)}
+                    onChangeStatus={updateStatus}
+                    onOpenGeofence={setMapIncident}
+                    savingId={savingId}
+                />
+            )}
+
+            {mapIncident && !selectedIncident && (
+                <GeofenceModal incident={mapIncident} onClose={() => setMapIncident(null)} onOpenDetails={setSelectedIncident} />
+            )}
         </div>
-    )
+    );
 }
 
-export default page
+function MetricCard({ label, value }: { label: string; value: number }) {
+    return (
+        <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 shadow-sm">
+            <p className="text-sm font-medium text-[#94A3B8]">{label}</p>
+            <h3 className="mt-1 text-2xl font-bold text-[#0B1F3A]">{value}</h3>
+        </div>
+    );
+}
+
+function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, savingId }: {
+    incident: IncidentReport;
+    onClose: () => void;
+    onChangeStatus: (id: string, status: IncidentStatus) => Promise<void>;
+    onOpenGeofence: (incident: IncidentReport) => void;
+    savingId: string | null;
+}) {
+    const coordinates = parseCoordinates(incident.location_coordinates);
+    const position = mapPosition(coordinates);
+    const statusStyle = statusStyles[incident.status];
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" onClick={onClose}>
+            <div className="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-3xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
+                <div className="flex items-start justify-between border-b border-[#E2E8F0] p-6">
+                    <div>
+                        <div className="flex items-center gap-3">
+                            <h2 className="text-2xl font-bold text-[#0B1F3A]">{incident.incident_code}</h2>
+                            <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${statusStyle.bg} ${statusStyle.text}`}>
+                                <span className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`} />
+                                {incident.status}
+                            </span>
+                        </div>
+                        <p className="mt-1 text-sm text-[#64748B]">{incident.incident_type}</p>
+                    </div>
+                    <button type="button" onClick={onClose} className="rounded-full border border-[#E2E8F0] p-2 text-[#64748B] transition-colors hover:bg-[#F8FAFC] hover:text-[#0B1F3A]">
+                        <X className="h-5 w-5" />
+                    </button>
+                </div>
+
+                <div className="grid gap-6 p-6 lg:grid-cols-[1.15fr_0.85fr]">
+                    <div className="space-y-6">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <InfoCard label="Reported By" value={incident.reporter_label} />
+                            <InfoCard label="Created By" value={incident.created_by ?? "System / mobile app"} />
+                            <InfoCard label="Occurred At" value={formatDateTime(incident.occurred_at)} />
+                            <InfoCard label="Location" value={incident.location} />
+                        </div>
+
+                        <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+                            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#64748B]">Description</h3>
+                            <p className="mt-2 text-sm leading-6 text-[#0B1F3A]">{incident.description}</p>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
+                            <div className="flex flex-wrap gap-2">
+                                {statusOptions.map((statusOption) => (
+                                    <button
+                                        key={statusOption}
+                                        type="button"
+                                        onClick={() => void onChangeStatus(incident.id, statusOption)}
+                                        disabled={savingId === incident.id && statusOption === incident.status}
+                                        className={`rounded-full border px-3 py-2 text-xs font-bold transition-colors ${statusOption === incident.status ? `${statusStyles[statusOption].bg} ${statusStyles[statusOption].text}` : "border-[#E2E8F0] bg-white text-[#0B1F3A] hover:bg-[#F8FAFC]"}`}
+                                    >
+                                        {statusOption}
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="mt-3 text-sm text-[#64748B]">Status changes update the Supabase record immediately.</div>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#E2E8F0] bg-[#0B1F3A] p-5 text-white shadow-sm">
+                            <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-white/70">
+                                <AlertTriangle className="h-4 w-4" />
+                                Geofencing View
+                            </div>
+                            <div className="mt-3 flex items-center justify-between text-sm text-white/80">
+                                <span>{incident.location}</span>
+                                <button type="button" onClick={() => onOpenGeofence(incident)} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-bold hover:bg-white/15">
+                                    <MapPinned className="h-3.5 w-3.5" />
+                                    Open View
+                                </button>
+                            </div>
+
+                            <div className="relative mt-4 h-80 overflow-hidden rounded-3xl border border-white/10 bg-[radial-gradient(circle_at_top,_rgba(0,196,167,0.25),_transparent_45%),linear-gradient(180deg,_#123153,_#07111D)]">
+                                <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.06)_1px,transparent_1px)] bg-[size:36px_36px] opacity-30" />
+                                <div className="absolute rounded-full border border-dashed border-cyan-300/40 bg-cyan-400/10" style={{ left: `calc(${position.x}% - 60px)`, top: `calc(${position.y}% - 60px)`, width: "120px", height: "120px" }} />
+                                <div className="absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#00C4A7] shadow-[0_0_0_8px_rgba(0,196,167,0.2)]" style={{ left: `${position.x}%`, top: `${position.y}%` }} />
+                                <div className="absolute left-4 top-4 rounded-xl bg-black/30 px-3 py-2 text-xs text-white/85 backdrop-blur">
+                                    <p className="font-semibold">Mobile app location</p>
+                                    <p>{coordinates ? position.label : "Awaiting coordinate payload"}</p>
+                                </div>
+                            </div>
+
+                            <div className="mt-4 flex items-start gap-3 rounded-2xl bg-white/10 p-4 text-sm text-white/80">
+                                <LocateFixed className="mt-0.5 h-5 w-5 text-[#00C4A7]" />
+                                The marker is centered from the mobile app location payload stored in Supabase.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="space-y-6">
+                        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
+                            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#64748B]">Photos</h3>
+                            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                {incident.photos.length > 0 ? incident.photos.map((photo) => <img key={photo} src={photo} alt={incident.incident_type} className="h-44 w-full rounded-xl object-cover" />) : (
+                                    <div className="flex h-44 items-center justify-center rounded-xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] text-sm text-[#94A3B8]">No photos attached</div>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 shadow-sm">
+                            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#64748B]">Location Details</h3>
+                            <div className="mt-3 space-y-2 text-sm text-[#0B1F3A]">
+                                <p><strong>Location:</strong> {incident.location}</p>
+                                <p><strong>Coordinates:</strong> {coordinates ? position.label : incident.location_coordinates ?? "Not provided"}</p>
+                                <p><strong>Database row:</strong> {incident.id}</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function GeofenceModal({ incident, onClose, onOpenDetails }: {
+    incident: IncidentReport;
+    onClose: () => void;
+    onOpenDetails: (incident: IncidentReport) => void;
+}) {
+    const coordinates = parseCoordinates(incident.location_coordinates);
+    const position = mapPosition(coordinates);
+    const mapSrc = coordinates
+        ? `https://www.openstreetmap.org/export/embed.html?layer=mapnik&marker=${coordinates.latitude}%2C${coordinates.longitude}&bbox=${coordinates.longitude - 0.004}%2C${coordinates.latitude - 0.004}%2C${coordinates.longitude + 0.004}%2C${coordinates.latitude + 0.004}`
+        : null;
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" onClick={onClose}>
+            <div className="w-full max-w-4xl rounded-3xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
+                <div className="flex items-start justify-between border-b border-[#E2E8F0] p-6">
+                    <div>
+                        <h2 className="text-2xl font-bold text-[#0B1F3A]">Geofencing View</h2>
+                        <p className="mt-1 text-sm text-[#64748B]">Live map for {incident.incident_code}</p>
+                    </div>
+                    <button type="button" onClick={onClose} className="rounded-full border border-[#E2E8F0] p-2 text-[#64748B] transition-colors hover:bg-[#F8FAFC] hover:text-[#0B1F3A]">
+                        <X className="h-5 w-5" />
+                    </button>
+                </div>
+
+                <div className="p-6">
+                    <div className="relative h-[520px] overflow-hidden rounded-3xl border border-[#E2E8F0] bg-[#F8FAFC]">
+                        {mapSrc ? (
+                            <iframe
+                                title={`Geofence map for ${incident.incident_code}`}
+                                src={mapSrc}
+                                className="h-full w-full"
+                                loading="lazy"
+                                referrerPolicy="no-referrer-when-downgrade"
+                            />
+                        ) : (
+                            <div className="flex h-full w-full items-center justify-center px-6 text-center text-sm text-[#64748B]">
+                                No coordinates stored for this incident yet.
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function InfoCard({ label, value }: { label: string; value: string }) {
+    return (
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">{label}</p>
+            <p className="mt-2 text-sm font-semibold text-[#0B1F3A]">{value}</p>
+        </div>
+    );
+}

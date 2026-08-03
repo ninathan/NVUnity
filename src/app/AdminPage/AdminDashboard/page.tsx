@@ -85,12 +85,12 @@ const AdminDashboardPage = () => {
             icon: Calendar,
             trend: { value: "15%", isPositive: true },
         },
-        {
-            title: "Vehicle Logs Today",
-            value: "245",
-            icon: Car,
-            trend: { value: "8%", isPositive: true },
-        },
+        // {
+        //     title: "Vehicle Logs Today",
+        //     value: "245",
+        //     icon: Car,
+        //     trend: { value: "8%", isPositive: true },
+        // },
         {
             title: "Total Residents",
             value: "486",

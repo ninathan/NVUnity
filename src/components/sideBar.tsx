@@ -27,7 +27,7 @@ const navItems: NavItem[] = [
     { label: "Service Requests", href: "/AdminPage/AdminServiceReq", icon: FileText },
     { label: "Incident Reports", href: "/AdminPage/AdminIncidentRep", icon: AlertTriangle },
     { label: "Facility Bookings", href: "/AdminPage/AdminBooking", icon: Calendar },
-    { label: "Vehicle Monitoring", href: "/AdminPage/AdminVehicle", icon: Car },
+    // { label: "Vehicle Monitoring", href: "/AdminPage/AdminVehicle", icon: Car },
     { label: "User Management", href: "/AdminPage/AdminUserMng", icon: Users },
     { label: "Reports & Analytics", href: "/AdminPage/AdminAnalytics", icon: BarChart3 },
     { label: "Announcements", href: "/AdminPage/AdminAnnounce", icon: Megaphone },
