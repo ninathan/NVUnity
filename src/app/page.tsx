@@ -32,7 +32,7 @@ type Facility = {
 
 type ReservationType = "Resident" | "Visitor";
 
-type ReservationStatus = "Confirmed" | "Cancelled";
+type ReservationStatus = "Pending" | "Confirmed" | "Cancelled";
 
 type ReservationRecord = {
   id: string;
@@ -111,6 +111,10 @@ const reservationTypeOptions: Array<{ label: string; value: ReservationType; des
 
 function getTodayDateInputValue() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function isBlockingReservation(status: ReservationStatus) {
+  return status === "Confirmed" || status === "Pending";
 }
 
 function isPastDate(dateValue: string) {
@@ -367,18 +371,24 @@ export default function KioskPage() {
         (reservation) =>
           reservation.facility_name === selectedFacility.name &&
           reservation.reservation_date === selectedDate &&
-          reservation.status !== "Cancelled",
+          isBlockingReservation(reservation.status),
       ),
     [reservations, selectedDate, selectedFacility.name],
   );
 
   const occupiedTimeSlots = useMemo(() => getOccupiedTimeSlots(selectedFacilityReservations), [selectedFacilityReservations]);
 
+  const allTimeSlots = useMemo(
+    () => generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime).slice(0, -1),
+    [selectedFacility.openingTime, selectedFacility.closingTime],
+  );
+
+
   const availableTimeSlots = useMemo(() => {
-    return generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime)
-      .slice(0, -1)
-      .filter((slot) => getAvailableDurations(slot, selectedFacility.closingTime, occupiedTimeSlots).length > 0);
-  }, [occupiedTimeSlots, selectedFacility.closingTime, selectedFacility.openingTime]);
+    return allTimeSlots.filter(
+      (slot) => getAvailableDurations(slot, selectedFacility.closingTime, occupiedTimeSlots).length > 0,
+    );
+  }, [allTimeSlots, occupiedTimeSlots, selectedFacility.closingTime]);
 
   const effectiveSelectedTime =
     selectedTime && availableTimeSlots.includes(selectedTime)
@@ -565,6 +575,7 @@ export default function KioskPage() {
           selectedFacility={selectedFacility}
           setSelectedFacility={setSelectedFacility}
           selectedDate={selectedDate}
+          occupiedTimeSlots={occupiedTimeSlots}
           setSelectedDate={setSelectedDate}
           selectedTime={selectedTime}
           setSelectedTime={setSelectedTime}
@@ -793,6 +804,7 @@ function ValidateReservationStep({
 function ReserveFacilitiesStep({
   selectedFacility,
   setSelectedFacility,
+  occupiedTimeSlots,
   selectedDate,
   setSelectedDate,
   selectedTime,
@@ -815,6 +827,7 @@ function ReserveFacilitiesStep({
   onSubmit,
 }: {
   selectedFacility: Facility;
+  occupiedTimeSlots: Set<string>;
   setSelectedFacility: React.Dispatch<React.SetStateAction<Facility>>;
   selectedDate: string;
   setSelectedDate: React.Dispatch<React.SetStateAction<string>>;
@@ -845,7 +858,7 @@ function ReserveFacilitiesStep({
 
   return (
     <div className="h-full w-full flex flex-col lg:flex-row gap-6 p-6 sm:p-10 max-w-7xl mx-auto overflow-y-auto">
-      <div className="lg:w-[38%] flex flex-col justify-between rounded-[2rem] bg-slate-900/55 border border-slate-700/50 p-6 sm:p-8 backdrop-blur-md">
+      <div className="flex-1 flex flex-col gap-6">
         <div className="space-y-6">
           <div className="flex items-center gap-4">
             <button
@@ -889,30 +902,50 @@ function ReserveFacilitiesStep({
 
             <div>
               <p className="text-xs uppercase tracking-[0.2em] text-slate-400 mb-3">Available times</p>
-              <div className="flex flex-wrap gap-2">
-                {availableTimeSlots.map((time) => {
-                  const isActive = effectiveSelectedTime === time;
+              <div className="flex flex-wrap  gap-2">
+                {generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime)
+                  .slice(0, -1)
+                  .map((time) => {
+                    const isOccupied =
+                      getAvailableDurations(time, selectedFacility.closingTime, occupiedTimeSlots).length === 0;
+                    const isActive = effectiveSelectedTime === time;
 
-                  return (
-                    <button
-                      key={time}
-                      type="button"
-                      onClick={() => {
-                        setSelectedTime(time);
-                        setSelectedDurationMinutes(60);
-                      }}
-                      className={`px-3 py-2 rounded-xl text-sm font-semibold transition-all border ${
-                        isActive
-                          ? "bg-[#00C4A7] text-[#0B1F3A] border-[#00C4A7]"
-                          : "bg-slate-800/60 text-slate-200 border-slate-700 hover:border-[#00C4A7]/60"
-                      }`}
-                    >
-                      {time}
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={time}
+                        type="button"
+                        disabled={isOccupied}
+                        onClick={() => {
+                          if (isOccupied) return;
+                          setSelectedTime(time);
+                          setSelectedDurationMinutes(60);
+                        }}
+                        className={`px-3 py-2 rounded-xl text-sm font-semibold transition-all border ${isOccupied
+                            ? "bg-red-100 text-red-700 border-red-300 cursor-not-allowed"
+                            : isActive
+                              ? "bg-[#00C4A7] text-[#0B1F3A] border-[#00C4A7]"
+                              : "bg-slate-800/60 text-slate-200 border-slate-700 hover:border-[#00C4A7]/60"
+                          }`}
+                        title={isOccupied ? "Already occupied" : "Available"}
+                      >
+                        {time}
+                      </button>
+                    );
+                  })}
               </div>
-              <p className="mt-3 text-xs text-slate-400">Choose a start time, then select how long you want to reserve the facility.</p>
+
+              <div className="mt-3 flex items-center gap-4 text-xs">
+                <span className="inline-flex items-center gap-2 text-slate-300">
+                  <span className="h-3 w-3 rounded-full bg-[#00C4A7]" /> Available
+                </span>
+                <span className="inline-flex items-center gap-2 text-red-300">
+                  <span className="h-3 w-3 rounded-full bg-red-400" /> Occupied
+                </span>
+              </div>
+
+              <p className="mt-3 text-xs text-slate-400">
+                Choose a start time, then select how long you want to reserve the facility.
+              </p>
             </div>
 
             <div>
@@ -926,11 +959,10 @@ function ReserveFacilitiesStep({
                       key={duration}
                       type="button"
                       onClick={() => setSelectedDurationMinutes(duration)}
-                      className={`rounded-2xl border px-3 py-3 text-sm font-semibold transition-all ${
-                        isActive
-                          ? "border-[#00C4A7] bg-[#00C4A7] text-[#0B1F3A]"
-                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-[#00C4A7]/60"
-                      }`}
+                      className={`rounded-2xl border px-3 py-3 text-sm font-semibold transition-all ${isActive
+                        ? "border-[#00C4A7] bg-[#00C4A7] text-[#0B1F3A]"
+                        : "border-slate-200 bg-slate-50 text-slate-700 hover:border-[#00C4A7]/60"
+                        }`}
                     >
                       {formatDurationLabel(duration)}
                     </button>
@@ -952,11 +984,10 @@ function ReserveFacilitiesStep({
                     key={facility.name}
                     type="button"
                     onClick={() => setSelectedFacility(facility)}
-                    className={`w-full text-left p-4 rounded-2xl border transition-all ${
-                      isSelected
-                        ? "bg-[#00C4A7]/15 border-[#00C4A7]/60"
-                        : "bg-slate-800/35 border-slate-700/60 hover:border-[#00C4A7]/35"
-                    }`}
+                    className={`w-full text-left p-4 rounded-2xl border transition-all ${isSelected
+                      ? "bg-[#00C4A7]/15 border-[#00C4A7]/60"
+                      : "bg-slate-800/35 border-slate-700/60 hover:border-[#00C4A7]/35"
+                      }`}
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div>
@@ -1026,11 +1057,10 @@ function ReserveFacilitiesStep({
                       key={option.value}
                       type="button"
                       onClick={() => setFormState((current) => ({ ...current, reservationType: option.value }))}
-                      className={`text-left p-4 rounded-2xl border transition-all ${
-                        isSelected
-                          ? "bg-[#00C4A7]/10 border-[#00C4A7]"
-                          : "bg-slate-50 border-slate-200 hover:border-[#00C4A7]/40"
-                      }`}
+                      className={`text-left p-4 rounded-2xl border transition-all ${isSelected
+                        ? "bg-[#00C4A7]/10 border-[#00C4A7]"
+                        : "bg-slate-50 border-slate-200 hover:border-[#00C4A7]/40"
+                        }`}
                     >
                       <p className="font-bold text-[#0B1F3A]">{option.label}</p>
                       <p className="text-xs text-slate-500 mt-1">{option.description}</p>
@@ -1174,11 +1204,10 @@ function ReserveFacilitiesStep({
                     <span>{formatReservationRange(reservation.reservation_time, reservation.reservation_end_time)}</span>
                     <span>{formatCurrency(reservation.total_price)}</span>
                     <span
-                      className={`px-3 py-1 rounded-full text-xs font-bold ${
-                        reservation.status === "Confirmed"
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-slate-200 text-slate-700"
-                      }`}
+                      className={`px-3 py-1 rounded-full text-xs font-bold ${reservation.status === "Confirmed"
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-slate-200 text-slate-700"
+                        }`}
                     >
                       {reservation.status}
                     </span>

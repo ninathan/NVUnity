@@ -4,7 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sendNotificationEmailSafely } from "@/lib/notifications/sendNotificationEmail";
 
 type ReservationType = "Resident" | "Visitor";
-type ReservationStatus = "Confirmed" | "Cancelled";
+type ReservationStatus = "Pending" | "Confirmed" | "Cancelled";
 
 type ReservationRecord = {
     id: string;
@@ -92,6 +92,14 @@ function createReservationCode() {
 }
 
 function formatReservation(row: Record<string, unknown>): ReservationRecord {
+    const rawStatus = String(row.status ?? "Pending");
+    const status: ReservationStatus =
+        rawStatus === "Cancelled"
+            ? "Cancelled"
+            : rawStatus === "Confirmed"
+              ? "Confirmed"
+              : "Pending";
+
     return {
         id: String(row.id),
         reservation_code: String(row.reservation_code),
@@ -107,7 +115,7 @@ function formatReservation(row: Record<string, unknown>): ReservationRecord {
         price_per_hour: Number(row.price_per_hour ?? 0),
         total_price: Number(row.total_price ?? 0),
         purpose: String(row.purpose),
-        status: row.status === "Cancelled" ? "Cancelled" : "Confirmed",
+        status,
         qr_payload: String(row.qr_payload),
         created_at: String(row.created_at),
     };
@@ -229,7 +237,7 @@ export async function POST(request: NextRequest) {
                 price_per_hour: pricePerHour,
                 total_price: totalPrice,
                 purpose,
-                status: "Confirmed",
+                status: "Pending",
                 qr_payload: validationUrl,
             })
             .select(
@@ -246,11 +254,11 @@ export async function POST(request: NextRequest) {
         try {
             await sendNotificationEmailSafely({
                 to: email,
-                subject: "Your NVUnity reservation has been confirmed",
+                subject: "Your NVUnity reservation is pending approval",
                 html: `
                     <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #0B1F3A;">
-                        <h2 style="margin: 0 0 12px;">Reservation confirmed</h2>
-                        <p style="margin: 0 0 12px;">Your NVUnity facility reservation has been created successfully.</p>
+                        <h2 style="margin: 0 0 12px;">Reservation submitted</h2>
+                        <p style="margin: 0 0 12px;">Your NVUnity facility reservation has been submitted and is now pending approval.</p>
                         <table style="border-collapse: collapse; margin: 0 0 16px;">
                             <tr><td style="padding: 4px 12px 4px 0; font-weight: 700;">Code</td><td style="padding: 4px 0;">${reservationCode}</td></tr>
                             <tr><td style="padding: 4px 12px 4px 0; font-weight: 700;">Facility</td><td style="padding: 4px 0;">${facilityName}</td></tr>
@@ -258,13 +266,14 @@ export async function POST(request: NextRequest) {
                             <tr><td style="padding: 4px 12px 4px 0; font-weight: 700;">Time</td><td style="padding: 4px 0;">${reservationTime} - ${reservationEndTime}</td></tr>
                             <tr><td style="padding: 4px 12px 4px 0; font-weight: 700;">Rate</td><td style="padding: 4px 0;">${pricePerHour}/hr</td></tr>
                             <tr><td style="padding: 4px 12px 4px 0; font-weight: 700;">Total</td><td style="padding: 4px 0;">${totalPrice}</td></tr>
+                            <tr><td style="padding: 4px 12px 4px 0; font-weight: 700;">Status</td><td style="padding: 4px 0;">Pending</td></tr>
                         </table>
-                        <p style="margin: 0 0 12px; color: #64748B;">Scan the QR receipt on the kiosk or use this validation link:</p>
+                        <p style="margin: 0 0 12px; color: #64748B;">Keep this validation link for checking reservation details:</p>
                         <p style="margin: 0; word-break: break-all;">${validationUrl}</p>
                     </div>
                 `,
-                text: `Your NVUnity reservation is confirmed. Code: ${reservationCode}. Facility: ${facilityName}. Date: ${reservationDate}. Time: ${reservationTime} - ${reservationEndTime}. Rate: ${pricePerHour}/hr. Total: ${totalPrice}. Validation link: ${validationUrl}`,
-                category: "reservation-confirmed",
+                text: `Your NVUnity reservation has been submitted and is pending approval. Code: ${reservationCode}. Facility: ${facilityName}. Date: ${reservationDate}. Time: ${reservationTime} - ${reservationEndTime}. Rate: ${pricePerHour}/hr. Total: ${totalPrice}. Validation link: ${validationUrl}`,
+                category: "reservation-pending",
                 metadata: {
                     reservationCode,
                     facilityName,
@@ -274,10 +283,11 @@ export async function POST(request: NextRequest) {
                     pricePerHour,
                     totalPrice,
                     reservationType,
+                    status: "Pending",
                 },
             });
         } catch (error) {
-            emailWarning = error instanceof Error ? error.message : "Unable to send reservation confirmation email.";
+            emailWarning = error instanceof Error ? error.message : "Unable to send reservation status email.";
         }
 
         return NextResponse.json(

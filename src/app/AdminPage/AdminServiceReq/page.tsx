@@ -33,6 +33,7 @@ const statusStyles = {
     approved: { bg: "bg-[#00C4A7]", text: "text-white", dot: "bg-white" },
 };
 
+
 const page = () => {
 
     const [searchQuery, setSearchQuery] = useState('');
@@ -97,6 +98,24 @@ const page = () => {
         return s.split('-').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
     }
 
+
+    const getStatusStyle = (status: string) => {
+        switch (status) {
+            case "Pending":
+                return { bg: "#FEF3C7", text: "#B45309", border: "#F59E0B" }; // amber
+            case "In-Progress":
+                return { bg: "#DBEAFE", text: "#1D4ED8", border: "#3B82F6" }; // blue
+            case "Completed":
+                return { bg: "#DCFCE7", text: "#15803D", border: "#22C55E" }; // green
+            case "Approved":
+                return { bg: "#F3E8FF", text: "#7E22CE", border: "#A855F7" }; // purple
+            default:
+                return { bg: "#E2E8F0", text: "#475569", border: "#94A3B8" }; // slate
+        }
+    };
+
+    
+
     return (
         <div className="flex bg-white  min-h-screen">
             <Sidebar />
@@ -121,10 +140,10 @@ const page = () => {
                         <div className="bg-white rounded-lg max-w-3xl w-full p-6" onClick={(e) => e.stopPropagation()}>
                             <div className="flex justify-between items-start">
                                 <div>
-                                    <h2 className="text-xl font-bold">{selectedRequest.request_code || selectedRequest.id}</h2>
+                                    <h2 className="text-xl font-bold text-black">{selectedRequest.request_code || selectedRequest.id}</h2>
                                     <p className="text-sm text-gray-500">{selectedRequest.request_type}</p>
                                 </div>
-                                <button className="text-gray-500" onClick={() => setSelectedRequest(null)}>Close</button>
+                                <button className="text-gray-500 cursor-pointer" onClick={() => setSelectedRequest(null)}>Close</button>
                             </div>
                             <div className="mt-4 grid grid-cols-2 gap-4">
                                 <div>
@@ -139,7 +158,7 @@ const page = () => {
                             </div>
 
                             <div className="mt-4">
-                                <h3 className="font-semibold">Description</h3>
+                                <h3 className="font-semibold text-black">Description</h3>
                                 <p className="text-sm text-gray-700 mt-1">{selectedRequest.description || 'No description provided.'}</p>
                             </div>
 
@@ -148,7 +167,7 @@ const page = () => {
                                     <h3 className="font-semibold">Photos</h3>
                                     <div className="mt-2 grid grid-cols-3 gap-2">
                                         {selectedRequest.photos.map((p: any, i: number) => (
-                                            <img key={i} src={typeof p === 'string' ? p : (p.url || p.path || '')} alt={`photo-${i}`} className="w-full h-28 object-cover rounded-md border" onError={(e)=>{(e.target as HTMLImageElement).style.display='none'}} />
+                                            <img key={i} src={typeof p === 'string' ? p : (p.url || p.path || '')} alt={`photo-${i}`} className="w-full h-28 object-cover rounded-md border" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
                                         ))}
                                     </div>
                                 </div>
@@ -183,6 +202,7 @@ const page = () => {
                                     </tr>
                                 ) : filteredRequests.length > 0 ? (
                                     filteredRequests.map((request) => {
+                                        const style = getStatusStyle(request.status)
                                         const statusStyle = statusStyles[(request.status as keyof typeof statusStyles) || 'pending'] || statusStyles.pending;
                                         return (
                                             <tr key={request.id} onClick={() => setSelectedRequest(request)} className="hover:bg-[#F8FAFC]/80 transition-colors cursor-pointer">
@@ -197,16 +217,22 @@ const page = () => {
                                                 </td>
                                                 <td className="px-6 py-4.5">
                                                     <div className="flex items-center gap-2">
-                                                        <select onClick={(e)=>e.stopPropagation()} value={request.status} onChange={(e) => updateStatus(request.id, e.target.value)} className="rounded-md border px-2 py-1 text-sm">
+                                                        <select
+                                                            onClick={(e) => e.stopPropagation()}
+                                                            value={request.status}
+                                                            onChange={(e) => updateStatus(request.id, e.target.value)}
+                                                            className="rounded-full border px-3 py-1 text-xs font-bold outline-none cursor-pointer"
+                                                            style={{
+                                                                backgroundColor: style.bg,
+                                                                color: style.text,
+                                                                borderColor: style.border,
+                                                            }}
+                                                        >
                                                             <option value="Pending">Pending</option>
                                                             <option value="In-Progress">In-Progress</option>
                                                             <option value="Completed">Completed</option>
                                                             <option value="Approved">Approved</option>
                                                         </select>
-                                                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold min-w-[96px] justify-center select-none ${statusStyle.bg} ${statusStyle.text}`}>
-                                                            <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
-                                                            <span>{formatStatus(request.status)}</span>
-                                                        </span>
                                                     </div>
                                                 </td>
                                                 <td className="px-6 py-4.5 text-sm font-medium text-[#64748B]">{new Date(request.created_at || '').toLocaleDateString()}</td>

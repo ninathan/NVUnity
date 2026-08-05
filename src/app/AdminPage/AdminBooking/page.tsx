@@ -6,7 +6,7 @@ import { Sidebar } from "@/components/sideBar";
 import { InfoCard } from "@/components/infoCard";
 
 type ReservationType = "Resident" | "Visitor";
-type ReservationStatus = "Confirmed" | "Cancelled";
+type ReservationStatus = "Pending" | "Confirmed" | "Cancelled";
 
 type ReservationRecord = {
     id: string;
@@ -28,7 +28,7 @@ type ReservationRecord = {
     created_at: string;
 };
 
-const statusFilters: Array<ReservationStatus | "All"> = ["All", "Confirmed", "Cancelled"];
+const statusFilters: Array<ReservationStatus | "All"> = ["All", "Pending", "Confirmed", "Cancelled"];
 
 function formatReservationDate(dateValue: string) {
     return new Date(`${dateValue}T00:00:00`).toLocaleDateString("en-US", {
@@ -57,6 +57,39 @@ export default function AdminBookingPage() {
     const [error, setError] = useState("");
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState<ReservationStatus | "All">("All");
+
+    const statusOptions: ReservationStatus[] = ["Pending", "Confirmed", "Cancelled"];
+
+    const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+    const updateReservationStatus = async (reservationCode: string, status: ReservationStatus) => {
+        setUpdatingId(reservationCode);
+        try {
+            const response = await fetch(`/api/reservations/${reservationCode}/status`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status }),
+            });
+
+            const payload = await response.json();
+            if (!response.ok) {
+                throw new Error(payload.error || "Unable to update status.");
+            }
+
+            setReservations((prev) =>
+                prev.map((r) =>
+                    r.reservation_code === reservationCode
+                        ? { ...r, status: payload.reservation.status as ReservationStatus }
+                        : r
+                ),
+            );
+        } catch (err) {
+            const message = err instanceof Error ? err.message : "Unable to update status.";
+            setError(message);
+        } finally {
+            setUpdatingId(null);
+        }
+    };
 
     const loadReservations = async () => {
         setLoading(true);
@@ -119,6 +152,7 @@ export default function AdminBookingPage() {
     }, [reservations, searchQuery, statusFilter]);
 
     const totalBookings = reservations.length;
+    const pendingBookings = reservations.filter((reservation) => reservation.status === "Pending").length;
     const confirmedBookings = reservations.filter((reservation) => reservation.status === "Confirmed").length;
     const cancelledBookings = reservations.filter((reservation) => reservation.status === "Cancelled").length;
 
@@ -166,6 +200,12 @@ export default function AdminBookingPage() {
                     />
                     <InfoCard
                         className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
+                        title="Pending"
+                        value={pendingBookings}
+                        subtext="Reservations awaiting confirmation"
+                    />
+                    <InfoCard
+                        className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
                         title="Confirmed"
                         value={confirmedBookings}
                         subtext="Reservations currently confirmed"
@@ -206,11 +246,10 @@ export default function AdminBookingPage() {
                                         key={filter}
                                         type="button"
                                         onClick={() => setStatusFilter(filter)}
-                                        className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition ${
-                                            isActive
-                                                ? "border-[#00C4A7] bg-[#00C4A7] text-[#0B1F3A]"
-                                                : "border-[#E2E8F0] bg-white text-[#475569] hover:border-[#00C4A7]/50"
-                                        }`}
+                                        className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition ${isActive
+                                            ? "border-[#00C4A7] bg-[#00C4A7] text-[#0B1F3A]"
+                                            : "border-[#E2E8F0] bg-white text-[#475569] hover:border-[#00C4A7]/50"
+                                            }`}
                                     >
                                         <Funnel className="h-4 w-4" />
                                         {filter}
@@ -260,15 +299,25 @@ export default function AdminBookingPage() {
                                             <td className="px-6 py-4 text-sm font-medium text-[#475569]">{formatCurrency(reservation.price_per_hour)}/hr</td>
                                             <td className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">{formatCurrency(reservation.total_price)}</td>
                                             <td className="px-6 py-4 text-sm font-medium text-[#64748B]">
-                                                <span
-                                                    className={`inline-flex min-w-[96px] items-center justify-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
-                                                        reservation.status === "Confirmed"
-                                                            ? "bg-emerald-100 text-emerald-700"
-                                                            : "bg-slate-200 text-slate-700"
-                                                    }`}
+                                                <select
+                                                    value={reservation.status}
+                                                    disabled={updatingId === reservation.id}
+                                                    onChange={(e) =>
+                                                        void updateReservationStatus(reservation.reservation_code, e.target.value as ReservationStatus)
+                                                    }
+                                                    className={`rounded-full border px-3 py-1 text-xs font-bold outline-none ${reservation.status === "Confirmed"
+                                                        ? "border-emerald-200 bg-emerald-100 text-emerald-700"
+                                                        : reservation.status === "Pending"
+                                                            ? "border-amber-200 bg-amber-100 text-amber-700"
+                                                            : "border-slate-300 bg-slate-200 text-slate-700"
+                                                        }`}
                                                 >
-                                                    <span className="capitalize">{reservation.status}</span>
-                                                </span>
+                                                    {statusOptions.map((status) => (
+                                                        <option key={status} value={status}>
+                                                            {status}
+                                                        </option>
+                                                    ))}
+                                                </select>
                                             </td>
                                         </tr>
                                     ))
