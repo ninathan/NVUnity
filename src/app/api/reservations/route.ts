@@ -24,6 +24,10 @@ type ReservationRecord = {
     status: ReservationStatus;
     qr_payload: string;
     created_at: string;
+    payment_method: string | null;
+    payment_status: string | null;
+    downpayment_amount: number | null;
+    proof_of_payment_uri: string | null;
 };
 
 type ReservationPayload = {
@@ -41,14 +45,14 @@ type ReservationPayload = {
 
 const FACILITY_SCHEDULES = {
     "Basketball Court": { openingTime: "06:00 AM", closingTime: "10:00 PM" },
-    "Event Hall": { openingTime: "06:00 AM", closingTime: "11:00 PM" },
-    Rooftop: { openingTime: "07:00 AM", closingTime: "08:00 PM" },
+    "Multipurpose Hall": { openingTime: "06:00 AM", closingTime: "11:00 PM" },
+    "Second Floor Clubhouse": { openingTime: "07:00 AM", closingTime: "08:00 PM" },
 } as const;
 
 const FACILITY_RATES = {
     "Basketball Court": { Resident: 250, Visitor: 350 },
-    "Event Hall": { Resident: 4000, Visitor: 5000 },
-    Rooftop: { Resident: 2000, Visitor: 3000 },
+    "Multipurpose Hall": { Resident: 7500, Visitor: 7500 },
+    "Second Floor Clubhouse": { Resident: 300, Visitor: 300 },
 } as const;
 
 const FACILITY_NAMES = new Set(Object.keys(FACILITY_SCHEDULES));
@@ -118,6 +122,10 @@ function formatReservation(row: Record<string, unknown>): ReservationRecord {
         status,
         qr_payload: String(row.qr_payload),
         created_at: String(row.created_at),
+        payment_method: (row.payment_method as string | null) ?? null,
+        payment_status: (row.payment_status as string | null) ?? null,
+        downpayment_amount: row.downpayment_amount == null ? null : Number(row.downpayment_amount),
+        proof_of_payment_uri: (row.proof_of_payment_uri as string | null) ?? null,
     };
 }
 
@@ -131,7 +139,7 @@ export async function GET() {
         const { data, error } = await supabase
             .from("facility_reservations")
             .select(
-                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, qr_payload, created_at",
+                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, qr_payload, created_at, payment_method, payment_status, downpayment_amount, proof_of_payment_uri, payment_method, payment_status, downpayment_amount, proof_of_payment_uri",
             )
             .order("reservation_date", { ascending: true })
             .order("reservation_time", { ascending: true });
@@ -171,9 +179,15 @@ export async function POST(request: NextRequest) {
 
         const facilitySchedule = FACILITY_SCHEDULES[facilityName as keyof typeof FACILITY_SCHEDULES];
         const facilityRates = FACILITY_RATES[facilityName as keyof typeof FACILITY_RATES];
-        const pricePerHour = facilityRates[reservationType as keyof typeof facilityRates];
         const durationMinutes = parseTimeToMinutes(reservationEndTime) - parseTimeToMinutes(reservationTime);
-        const totalPrice = Math.round((pricePerHour * durationMinutes) / 60);
+        const baseRate = facilityRates[reservationType as keyof typeof facilityRates];
+        const extensionRate = facilityName === "Multipurpose Hall" ? 1000 : baseRate;
+        const pricePerHour = facilityName === "Multipurpose Hall" ? 7500 : baseRate;
+        const totalPrice = facilityName === "Multipurpose Hall"
+            ? durationMinutes > 180
+                ? 7500 + Math.ceil((durationMinutes - 180) / 60) * 1000
+                : 7500
+            : Math.round((baseRate * durationMinutes) / 60);
 
         if (!generateTimeSlots(facilitySchedule.openingTime, facilitySchedule.closingTime).includes(reservationTime)) {
             return NextResponse.json({ error: "Please choose a valid start time within the facility hours." }, { status: 400 });
