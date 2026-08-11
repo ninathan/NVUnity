@@ -32,6 +32,20 @@ function formatReservationDate(dateValue: string) {
     });
 }
 
+function formatCurrencyValue(amount: number | string | null | undefined) {
+    const numericAmount = typeof amount === "number" ? amount : Number(amount ?? 0);
+
+    if (!Number.isFinite(numericAmount)) {
+        return "PHP 0";
+    }
+
+    return new Intl.NumberFormat("en-PH", {
+        style: "currency",
+        currency: "PHP",
+        maximumFractionDigits: 0,
+    }).format(numericAmount);
+}
+
 export default async function ReservationValidationPage({
     searchParams,
 }: {
@@ -60,7 +74,11 @@ export default async function ReservationValidationPage({
         return <ReservationStatusView message="Reservation not found." />;
     }
 
-    const reservation = data as ReservationRecord;
+    const reservation = {
+        ...(data as ReservationRecord),
+        total_price: Number((data as { total_price?: number | string | null }).total_price ?? 0),
+        price_per_hour: Number((data as { price_per_hour?: number | string | null }).price_per_hour ?? 0),
+    } as ReservationRecord;
 
     return (
         <main className="min-h-screen bg-gradient-to-br from-[#081225] via-[#0a1e30] to-[#0d7364] px-6 py-10 text-white">
@@ -104,7 +122,7 @@ export default async function ReservationValidationPage({
                                 <Detail label="Facility" value={reservation.facility_name} />
                                 <Detail label="Date" value={formatReservationDate(reservation.reservation_date)} />
                                 <Detail label="Time" value={reservation.reservation_end_time ? `${reservation.reservation_time} - ${reservation.reservation_end_time}` : reservation.reservation_time} />
-                                <Detail label="Total" value={`PHP ${reservation.total_price.toLocaleString()}`} />
+                                <Detail label="Total" value={formatCurrencyValue(reservation.total_price)} />
                                 <Detail label="Name" value={reservation.full_name} />
                                 <Detail label="Email" value={reservation.email} />
                                 <Detail label="Unit / Host Unit" value={reservation.unit_number || "N/A"} />

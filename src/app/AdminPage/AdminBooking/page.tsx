@@ -26,6 +26,10 @@ type ReservationRecord = {
     status: ReservationStatus;
     qr_payload: string;
     created_at: string;
+    payment_method: string | null;
+    payment_status: string | null;
+    downpayment_amount: number | null;
+    proof_of_payment_uri: string | null;
 };
 
 const statusFilters: Array<ReservationStatus | "All"> = ["All", "Pending", "Confirmed", "Cancelled"];
@@ -57,8 +61,13 @@ export default function AdminBookingPage() {
     const [error, setError] = useState("");
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState<ReservationStatus | "All">("All");
+    const [selectedReservation, setSelectedReservation] = useState<ReservationRecord | null>(null);
+    const [proofLoading, setProofLoading] = useState(false);
+    const [proofError, setProofError] = useState("");
+    const [currentPage, setCurrentPage] = useState(1);
 
     const statusOptions: ReservationStatus[] = ["Pending", "Confirmed", "Cancelled"];
+    const pageSize = 10;
 
     const [updatingId, setUpdatingId] = useState<string | null>(null);
 
@@ -145,11 +154,35 @@ export default function AdminBookingPage() {
                     .some((value) => value.includes(normalizedQuery));
             })
             .sort((left, right) => {
-                const leftStamp = `${left.reservation_date}T${left.reservation_time}`;
-                const rightStamp = `${right.reservation_date}T${right.reservation_time}`;
-                return leftStamp.localeCompare(rightStamp);
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+
+                const leftDate = new Date(`${left.reservation_date}T00:00:00`);
+                const rightDate = new Date(`${right.reservation_date}T00:00:00`);
+                const leftIsPast = leftDate < today;
+                const rightIsPast = rightDate < today;
+
+                if (leftIsPast !== rightIsPast) {
+                    return Number(leftIsPast) - Number(rightIsPast);
+                }
+
+                const leftStamp = new Date(`${left.reservation_date}T${left.reservation_time || "00:00"}:00`).getTime();
+                const rightStamp = new Date(`${right.reservation_date}T${right.reservation_time || "00:00"}:00`).getTime();
+
+                return leftStamp - rightStamp;
             });
     }, [reservations, searchQuery, statusFilter]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredReservations.length / pageSize));
+
+    useEffect(() => {
+        setCurrentPage((page) => Math.min(page, totalPages));
+    }, [totalPages]);
+
+    const paginatedReservations = useMemo(() => {
+        const start = (currentPage - 1) * pageSize;
+        return filteredReservations.slice(start, start + pageSize);
+    }, [currentPage, filteredReservations]);
 
     const totalBookings = reservations.length;
     const pendingBookings = reservations.filter((reservation) => reservation.status === "Pending").length;
@@ -169,6 +202,42 @@ export default function AdminBookingPage() {
     const totalRevenue = useMemo(() => {
         return reservations.reduce((sum, reservation) => sum + reservation.total_price, 0);
     }, [reservations]);
+
+    const openProofOfPayment = async (reservation: ReservationRecord) => {
+        setProofError("");
+
+        if (!reservation.proof_of_payment_uri) {
+            setProofError("No proof of payment has been uploaded for this reservation.");
+            return;
+        }
+
+        if (reservation.proof_of_payment_uri.startsWith("http://") || reservation.proof_of_payment_uri.startsWith("https://")) {
+            window.open(reservation.proof_of_payment_uri, "_blank", "noopener,noreferrer");
+            return;
+        }
+
+        setProofLoading(true);
+
+        try {
+            const response = await fetch(`/api/reservations/${reservation.reservation_code}/proof`);
+            const payload = await response.json();
+
+            if (!response.ok) {
+                throw new Error(payload.error || "Unable to load payment proof.");
+            }
+
+            if (!payload.url) {
+                throw new Error("Payment proof URL was not returned.");
+            }
+
+            window.open(payload.url, "_blank", "noopener,noreferrer");
+        } catch (error) {
+            const message = error instanceof Error ? error.message : "Unable to open payment proof.";
+            setProofError(message);
+        } finally {
+            setProofLoading(false);
+        }
+    };
 
     return (
         <div className="flex min-h-screen bg-white">
@@ -287,9 +356,13 @@ export default function AdminBookingPage() {
                                             {error}
                                         </td>
                                     </tr>
-                                ) : filteredReservations.length > 0 ? (
-                                    filteredReservations.map((reservation) => (
-                                        <tr key={reservation.id} className="transition-colors hover:bg-[#F8FAFC]/80">
+                                ) : paginatedReservations.length > 0 ? (
+                                    paginatedReservations.map((reservation) => (
+                                        <tr
+                                            key={reservation.id}
+                                            onClick={() => setSelectedReservation(reservation)}
+                                            className="cursor-pointer transition-colors hover:bg-[#F8FAFC]/80"
+                                        >
                                             <td className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">{reservation.reservation_code}</td>
                                             <td className="px-6 py-4 text-sm font-medium text-[#475569]">{reservation.facility_name}</td>
                                             <td className="px-6 py-4 text-sm font-medium text-[#475569]">{reservation.full_name}</td>
@@ -298,7 +371,7 @@ export default function AdminBookingPage() {
                                             <td className="px-6 py-4 text-sm font-medium text-[#475569]">{formatReservationRange(reservation.reservation_time, reservation.reservation_end_time)}</td>
                                             <td className="px-6 py-4 text-sm font-medium text-[#475569]">{formatCurrency(reservation.price_per_hour)}/hr</td>
                                             <td className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">{formatCurrency(reservation.total_price)}</td>
-                                            <td className="px-6 py-4 text-sm font-medium text-[#64748B]">
+                                            <td className="px-6 py-4 text-sm font-medium text-[#64748B]" onClick={(event) => event.stopPropagation()}>
                                                 <select
                                                     value={reservation.status}
                                                     disabled={updatingId === reservation.id}
@@ -331,6 +404,38 @@ export default function AdminBookingPage() {
                             </tbody>
                         </table>
                     </div>
+
+                    {!loading && !error && filteredReservations.length > 0 && (
+                        <div className="flex flex-col gap-3 border-t border-[#E2E8F0] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                            <p className="text-sm text-slate-500">
+                                Showing {(currentPage - 1) * pageSize + 1}-{Math.min(currentPage * pageSize, filteredReservations.length)} of {filteredReservations.length}
+                            </p>
+
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                                    disabled={currentPage === 1}
+                                    className="rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm font-semibold text-slate-700 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    Previous
+                                </button>
+
+                                <span className="rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700">
+                                    Page {currentPage} of {totalPages}
+                                </span>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                                    disabled={currentPage === totalPages}
+                                    className="rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm font-semibold text-slate-700 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    Next
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </section>
 
                 <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -346,14 +451,65 @@ export default function AdminBookingPage() {
                         value={filteredReservations.length}
                         subtext="Bookings matching current filters"
                     />
-                    <InfoCard
-                        className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
-                        title="Source"
-                        value="/api/reservations"
-                        subtext="Live reservation records"
-                    />
                 </div>
             </main>
+
+            {selectedReservation && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-2xl">
+                        <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+                            <div>
+                                <p className="text-xs font-bold uppercase tracking-[0.2em] text-slate-500">Reservation Details</p>
+                                <h2 className="mt-2 text-2xl font-bold text-[#0B1F3A]">{selectedReservation.reservation_code}</h2>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedReservation(null)}
+                                className="rounded-full border border-slate-200 px-3 py-1 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+                            >
+                                Close
+                            </button>
+                        </div>
+
+                        <div className="mt-6 grid gap-4 sm:grid-cols-2 text-sm text-slate-700">
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Facility</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.facility_name}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Reservee</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.full_name}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Date</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{formatReservationDate(selectedReservation.reservation_date)}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Time</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{formatReservationRange(selectedReservation.reservation_time, selectedReservation.reservation_end_time)}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Total Price</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{formatCurrency(selectedReservation.total_price)}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Downpayment</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.downpayment_amount ? formatCurrency(selectedReservation.downpayment_amount) : "Not available"}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Payment Method</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.payment_method || "Not set"}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Payment Status</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.payment_status || "Not set"}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4 sm:col-span-2"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Purpose</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.purpose || "No purpose provided"}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4 sm:col-span-2"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Contact</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.email}{selectedReservation.phone ? ` • ${selectedReservation.phone}` : ""}</span></div>
+                        </div>
+
+                        <div className="mt-6 flex flex-wrap gap-3">
+                            <button
+                                type="button"
+                                onClick={() => void openProofOfPayment(selectedReservation)}
+                                disabled={proofLoading || !selectedReservation.proof_of_payment_uri}
+                                className="rounded-xl bg-[#00C4A7] px-4 py-2 font-semibold text-[#0B1F3A] transition hover:bg-[#00A88E] disabled:cursor-not-allowed disabled:bg-slate-300"
+                            >
+                                {proofLoading ? "Loading Proof..." : "View Proof of Payment"}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedReservation(null)}
+                                className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-700 transition hover:bg-slate-100"
+                            >
+                                Close
+                            </button>
+                        </div>
+
+                        {proofError && (
+                            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600">
+                                {proofError}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

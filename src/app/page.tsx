@@ -28,6 +28,11 @@ type Facility = {
   closingTime: string;
   residentHourlyRate: number;
   visitorHourlyRate: number;
+  residentBaseRate?: number;
+  visitorBaseRate?: number;
+  residentExtensionRate?: number;
+  visitorExtensionRate?: number;
+  baseDurationMinutes?: number;
 };
 
 type ReservationType = "Resident" | "Visitor";
@@ -73,7 +78,7 @@ const facilities: Facility[] = [
     name: "Basketball Court",
     hours: "06:00 AM - 10:00 PM",
     capacity: "150 max capacity",
-    location: "North Side",
+    location: "15 Altis Street, Northview II, Quezon City",
     status: "Available",
     openingTime: "06:00 AM",
     closingTime: "10:00 PM",
@@ -81,26 +86,35 @@ const facilities: Facility[] = [
     visitorHourlyRate: 350,
   },
   {
-    name: "Event Hall",
+    name: "Multipurpose Hall",
     hours: "06:00 AM - 11:00 PM",
     capacity: "100 max capacity",
-    location: "Main Clubhouse",
+    location: "Almaciga, cor Yakal, Northview II, Quezon City",
     status: "Available",
     openingTime: "06:00 AM",
     closingTime: "11:00 PM",
-    residentHourlyRate: 4000,
-    visitorHourlyRate: 5000,
+    residentHourlyRate: 7500,
+    visitorHourlyRate: 7500,
+    residentBaseRate: 7500,
+    visitorBaseRate: 7500,
+    residentExtensionRate: 1000,
+    visitorExtensionRate: 1000,
+    baseDurationMinutes: 180,
   },
   {
-    name: "Rooftop",
+    name: "Second Floor Clubhouse",
     hours: "07:00 AM - 08:00 PM",
     capacity: "50 max capacity",
-    location: "Clubhouse Roof",
+    location: "Almaciga, cor Yakal, Northview II, Quezon City",
     status: "Available",
     openingTime: "07:00 AM",
     closingTime: "08:00 PM",
-    residentHourlyRate: 2000,
-    visitorHourlyRate: 3000,
+    residentHourlyRate: 300,
+    visitorHourlyRate: 300,
+    residentBaseRate: 300,
+    visitorBaseRate: 300,
+    residentExtensionRate: 300,
+    visitorExtensionRate: 300,
   },
 ];
 
@@ -195,12 +209,22 @@ function formatDurationLabel(durationMinutes: number) {
   return `${hours}h ${minutes}m`;
 }
 
-function formatCurrency(amount: number) {
+function formatCurrency(amount: number | string | null | undefined) {
+  const numericAmount = typeof amount === "number" ? amount : Number(amount ?? 0);
+
+  if (!Number.isFinite(numericAmount)) {
+    return new Intl.NumberFormat("en-PH", {
+      style: "currency",
+      currency: "PHP",
+      maximumFractionDigits: 0,
+    }).format(0);
+  }
+
   return new Intl.NumberFormat("en-PH", {
     style: "currency",
     currency: "PHP",
     maximumFractionDigits: 0,
-  }).format(amount);
+  }).format(numericAmount);
 }
 
 function getFacilityRate(facilityName: string, reservationType: ReservationType) {
@@ -210,12 +234,56 @@ function getFacilityRate(facilityName: string, reservationType: ReservationType)
     return 0;
   }
 
-  return reservationType === "Visitor" ? facility.visitorHourlyRate : facility.residentHourlyRate;
+  return reservationType === "Visitor"
+    ? facility.visitorBaseRate ?? facility.visitorHourlyRate
+    : facility.residentBaseRate ?? facility.residentHourlyRate;
+}
+
+function getFacilityRateDisplay(facilityName: string, reservationType: ReservationType) {
+  const facility = facilities.find((entry) => entry.name === facilityName);
+
+  if (!facility) {
+    return "₱0/hr";
+  }
+
+  if (facility.name === "Multipurpose Hall") {
+    return "₱7,500 for first 3 hrs, then ₱1,000/hr";
+  }
+
+  if (facility.name === "Second Floor Clubhouse") {
+    return "₱300/hr, extension ₱300/hr";
+  }
+
+  const hourlyRate = reservationType === "Visitor" ? facility.visitorHourlyRate : facility.residentHourlyRate;
+  return `${formatCurrency(hourlyRate)}/hr`;
 }
 
 function calculateReservationPrice(facilityName: string, reservationType: ReservationType, durationMinutes: number) {
-  const hourlyRate = getFacilityRate(facilityName, reservationType);
-  return Math.round((hourlyRate * durationMinutes) / 60);
+  const facility = facilities.find((entry) => entry.name === facilityName);
+
+  if (!facility) {
+    return 0;
+  }
+
+  const baseRate = reservationType === "Visitor"
+    ? facility.visitorBaseRate ?? facility.visitorHourlyRate
+    : facility.residentBaseRate ?? facility.residentHourlyRate;
+  const extensionRate = reservationType === "Visitor"
+    ? facility.visitorExtensionRate ?? facility.visitorHourlyRate
+    : facility.residentExtensionRate ?? facility.residentHourlyRate;
+  const baseDurationMinutes = facility.baseDurationMinutes ?? 0;
+
+  if (baseDurationMinutes > 0 && durationMinutes > baseDurationMinutes) {
+    const extraMinutes = durationMinutes - baseDurationMinutes;
+    const extraHours = Math.ceil(extraMinutes / 60);
+    return baseRate + extraHours * extensionRate;
+  }
+
+  if (baseDurationMinutes > 0) {
+    return baseRate;
+  }
+
+  return Math.round((baseRate * durationMinutes) / 60);
 }
 
 function addMinutesToTime(timeValue: string, minutesToAdd: number) {
@@ -998,9 +1066,7 @@ function ReserveFacilitiesStep({
                     </div>
                     <p className="text-xs text-slate-300 mt-3 flex items-center gap-2">
                       <BadgeInfo className="w-4 h-4 text-[#00C4A7]" />
-                      {facility.hours} · {facility.capacity} · {formatCurrency(
-                        formState.reservationType === "Visitor" ? facility.visitorHourlyRate : facility.residentHourlyRate,
-                      )}/hr
+                      {facility.hours} · {facility.capacity} · {getFacilityRateDisplay(facility.name, formState.reservationType)}
                     </p>
                   </button>
                 );
@@ -1161,7 +1227,7 @@ function ReserveFacilitiesStep({
               <p><span className="font-semibold text-slate-900">Facility:</span> {selectedFacility.name}</p>
               <p><span className="font-semibold text-slate-900">Time:</span> {formatReservationRange(effectiveSelectedTime, effectiveSelectedEndTime) || "Select a slot"}</p>
               <p><span className="font-semibold text-slate-900">Duration:</span> {formatDurationLabel(effectiveSelectedDurationMinutes || 0)}</p>
-              <p><span className="font-semibold text-slate-900">Rate:</span> {formatCurrency(effectiveSelectedPricePerHour)}/hr</p>
+              <p><span className="font-semibold text-slate-900">Rate:</span> {getFacilityRateDisplay(selectedFacility.name, formState.reservationType)}</p>
               <p><span className="font-semibold text-slate-900">Estimated Total:</span> {formatCurrency(effectiveSelectedTotalPrice)}</p>
               <p><span className="font-semibold text-slate-900">Date:</span> {selectedDate ? formatReservationDate(selectedDate) : "Select a date"}</p>
               <p><span className="font-semibold text-slate-900">Type:</span> {formState.reservationType}</p>
@@ -1233,19 +1299,21 @@ function ConfirmationStep({
   submission: SubmissionReceipt | null;
   onReset: () => void;
 }) {
+  const downPaymentAmount = submission ? Math.round(submission.reservation.total_price / 2) : 0;
+
   return (
     <div className="h-full w-full flex flex-col justify-between items-center p-6 sm:p-10 text-center max-w-4xl mx-auto overflow-y-auto">
       <div className="h-4 sm:h-8" />
 
       <div className="my-auto space-y-6 w-full">
-        <div className="inline-flex p-6 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 animate-bounce">
+        <div className="inline-flex p-6 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40 animate-bounce">
           <CheckCircle className="w-20 h-20 sm:w-24 sm:h-24" />
         </div>
 
         <div className="space-y-2">
-          <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Reservation Confirmed!</h2>
+          <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Reservation Pending</h2>
           <p className="text-slate-300 text-base sm:text-lg">
-            Your reservation has been created and your QR receipt is ready for validation.
+            Your reservation request has been received. Please pay 50% of the total amount first before it can be finalized.
           </p>
         </div>
 
@@ -1272,8 +1340,10 @@ function ConfirmationStep({
                 <p><span className="font-semibold text-white">Name:</span> {submission.reservation.full_name}</p>
                 <p><span className="font-semibold text-white">Email:</span> {submission.reservation.email}</p>
               </div>
-              <div className="rounded-2xl bg-slate-900/60 border border-slate-700 p-4 text-sm text-slate-300">
-                Scan this QR code to open the reservation receipt and validate the booking.
+              <div className="rounded-2xl bg-slate-900/60 border border-slate-700 p-4 text-sm text-slate-300 space-y-2">
+                <p><span className="font-semibold text-white">Down payment:</span> {formatCurrency(downPaymentAmount)} ({submission.reservation.total_price > 0 ? "50% of total" : "No total yet"})</p>
+                <p><span className="font-semibold text-white">Payment location:</span> Northview 2 Clubhouse Cashier</p>
+                <p>Your reservation will remain pending until the admin updates it after payment is received.</p>
               </div>
             </div>
           </div>

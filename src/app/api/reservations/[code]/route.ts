@@ -14,7 +14,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const { data, error } = await supabase
             .from("facility_reservations")
             .select(
-                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, purpose, status, qr_payload, created_at",
+                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, qr_payload, created_at",
             )
             .eq("reservation_code", reservationCode)
             .maybeSingle();
