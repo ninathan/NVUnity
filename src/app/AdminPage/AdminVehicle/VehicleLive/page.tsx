@@ -54,8 +54,88 @@ const detectionLogs: DetectionEvent[] = [
 
 const Page = () => {
 
-  // Live vehicle monitoring is intentionally disabled.
-  return <div className="min-h-screen bg-white p-10 text-sm text-slate-600">Live vehicle monitoring is commented out.</div>
+  const [time, setTime] = useState("");
+  const [date, setDate] = useState("");
+
+  //Tracks which camera is expanded
+  const [expandedCameraId, setExpandedCameraId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const updateTime = () => {
+      const now = new Date()
+      setTime(now.toLocaleTimeString("en-US", { hour12: true }))
+      setDate(now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }))
+    }
+    updateTime()
+    const interval = setInterval(updateTime, 1000)
+    return () => clearInterval(interval)
+  })
+
+
+  //filter out variables for layout swapping 
+  const activeExpandedCamera = initialCameraFeeds.find((feed) => feed.id === expandedCameraId);
+
+
+  return (
+    <div className="min-h-screen bg-[#020B14] text-slate-200 flex flex-col font-sans select-none antialiased">
+
+      {/* header */}
+      <header className="h-16 border-b border-[#0F2238] bg-[#051322] px-6 flex items-center justify-between shrink-0 shadow-lg z-30">
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 bg-[#00C4A7]/10 rounded border border-[#00C4A7]/30 text-[#00C4A7]">
+              <Camera className="w-4 h-4" />
+            </div>
+            <span className="font-bold tracking-wider text-white text-md">NVUnity CCTV</span>
+            <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-widest bg-red-500/10 border border-red-500/20 text-red-500 px-2 py-0.5 rounded animate-pulse">
+              <span className="w-1.5 h-1.5 rounded-full bg-red-500" /> LIVE
+            </span>
+          </div>
+          <span>|</span>
+          <div className="hidden md:flex items-center gap-4 text-xs font-semibold text-slate-400">
+            <span className="text-[#00C4A7]">5/6 Active</span>
+            <span className="text-amber-500">1 Offline</span>
+          </div>
+        </div>
+
+        <div className="text-center">
+          <div className="text-lg font-mono font-bold tracking-widest text-white">{time || "10:48:07 AM"}</div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-400 font-medium">{date || "Sat, Jul 18, 2026"}</div>
+        </div>
+
+        <div className="flex items-center gap-4">
+          <div className="flex items-center bg-[#091D33] p-1 rounded-lg border border-[#0F2238]">
+            <button 
+              onClick={() => setExpandedCameraId(null)}
+              className={`p-1.5 rounded transition-colors ${!expandedCameraId ? "text-[#00C4A7] bg-[#041527]" : "text-slate-400 hover:text-white"}`}
+            >
+              <Grid className="w-4 h-4" />
+            </button>
+            <button 
+              onClick={() => setExpandedCameraId(initialCameraFeeds[0].id)}
+              className={`p-1.5 rounded transition-colors ${expandedCameraId ? "text-[#00C4A7] bg-[#041527]" : "text-slate-400 hover:text-white"}`}
+            >
+              <Square className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 text-slate-400">
+            <button className="p-2 hover:text-white transition-colors"><Volume2 className="w-4.5 h-4.5" /></button>
+            <button className="p-2 hover:text-white transition-colors"><RotateCw className="w-4.5 h-4.5" /></button>
+            <button className="p-2 hover:text-white transition-colors"><Download className="w-4.5 h-4.5" /></button>
+          </div>
+
+          <Link href="/AdminPage/AdminVehicle">
+            <button className="flex items-center gap-1.5 px-3 py-1.5 bg-red-950/40 hover:bg-red-900/60 border border-red-800/40 text-red-400 hover:text-red-200 font-bold text-xs rounded-lg transition-all shadow-inner">
+              <X className="w-3.5 h-3.5" />
+              Exit
+            </button>
+          </Link>
+        </div>
+
+      </header>
+    </div>
+  )
 }
 
 export default Page
