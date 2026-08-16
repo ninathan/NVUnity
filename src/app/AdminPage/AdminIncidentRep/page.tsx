@@ -143,6 +143,12 @@ export default function Page() {
 
     useEffect(() => {
         void loadIncidents();
+
+        const interval = window.setInterval(() => {
+            void loadIncidents();
+        }, 15000);
+
+        return () => window.clearInterval(interval);
     }, []);
 
     const filteredIncidents = useMemo(() => {
