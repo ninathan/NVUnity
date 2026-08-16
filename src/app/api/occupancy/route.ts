@@ -28,6 +28,8 @@ type OccupancyEventRecord = {
     metadata: Record<string, unknown> | null;
 };
 
+const DEVICE_OFFLINE_TIMEOUT_MS = 90 * 1000; // 90 seconds
+
 function normalizeState(value: string | null | undefined) {
     const normalized = (value ?? "pending").toString().trim().toLowerCase();
     if (normalized === "available") return "vacant";
@@ -40,6 +42,33 @@ function normalizeStatus(value: string | null | undefined) {
     const normalized = (value ?? "offline").toString().trim().toLowerCase();
     if (normalized === "online" || normalized === "offline" || normalized === "pending") return normalized;
     return "offline";
+}
+
+function getEffectiveStatus(
+    status: string | null | undefined,
+    lastSeen: string | null | undefined,
+) {
+    // No last_seen means the device cannot be considered online
+    if (!lastSeen) {
+        return "offline";
+    }
+
+    const lastSeenTime = new Date(lastSeen).getTime();
+
+    // Invalid timestamp
+    if (Number.isNaN(lastSeenTime)) {
+        return "offline";
+    }
+
+    const elapsed = Date.now() - lastSeenTime;
+
+    // Device hasn't communicated within the allowed timeout
+    if (elapsed >= DEVICE_OFFLINE_TIMEOUT_MS) {
+        return "offline";
+    }
+
+    // Device has recently communicated
+    return normalizeStatus(status);
 }
 
 function formatRelativeTime(value: string | null | undefined) {
@@ -106,7 +135,11 @@ export async function GET() {
                 device_id: device.device_id,
                 facility_name: device.facility_name || "Unassigned Facility",
                 state: normalizeState(device.state),
-                status: normalizeStatus(device.status),
+
+                status: getEffectiveStatus(
+                    device.status,
+                    device.last_seen,
+                ),
                 signal_strength_dbm: device.signal_strength_dbm,
                 last_seen: device.last_seen,
                 last_motion_at: device.last_motion_at,
