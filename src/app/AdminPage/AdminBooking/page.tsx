@@ -123,6 +123,12 @@ export default function AdminBookingPage() {
 
     useEffect(() => {
         void loadReservations();
+
+        const interval = window.setInterval(() => {
+            void loadReservations();
+        }, 15000);
+
+        return () => window.clearInterval(interval);
     }, []);
 
     const filteredReservations = useMemo(() => {

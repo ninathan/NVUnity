@@ -63,8 +63,16 @@ const page = () => {
                 if (mounted) setLoading(false);
             }
         }
-        load();
-        return () => { mounted = false };
+
+        void load();
+        const interval = window.setInterval(() => {
+            void load();
+        }, 15000);
+
+        return () => {
+            mounted = false;
+            window.clearInterval(interval);
+        };
     }, []);
 
     const filteredRequests = Array.isArray(requests) ? requests.filter((request) => (

@@ -91,6 +91,12 @@ export default function VehicleMonitoringPage() {
 
     useEffect(() => {
         void loadData();
+
+        const interval = window.setInterval(() => {
+            void loadData();
+        }, 15000);
+
+        return () => window.clearInterval(interval);
     }, []);
 
     const filteredLogs = useMemo(() => {
