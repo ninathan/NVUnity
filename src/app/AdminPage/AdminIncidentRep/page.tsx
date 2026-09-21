@@ -140,7 +140,7 @@ export default function Page() {
             setLoading(false);
         }
     };
-
+    
     useEffect(() => {
         void loadIncidents();
     }, []);
@@ -419,8 +419,8 @@ function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, savin
                                 </button>
                             </div>
 
-                            <div className="relative mt-4 h-80 overflow-hidden rounded-3xl border border-white/10 bg-[radial-gradient(circle_at_top,_rgba(0,196,167,0.25),_transparent_45%),linear-gradient(180deg,_#123153,_#07111D)]">
-                                <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.06)_1px,transparent_1px)] bg-[size:36px_36px] opacity-30" />
+                            <div className="relative mt-4 h-80 overflow-hidden rounded-3xl border border-white/10 bg-[radial-gradient(circle_at_top,rgba(0,196,167,0.25),transparent_45%),linear-gradient(180deg,#123153,#07111D)]">
+                                <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.06)_1px,transparent_1px)] bg-size-[36px_36px] opacity-30" />
                                 <div className="absolute rounded-full border border-dashed border-cyan-300/40 bg-cyan-400/10" style={{ left: `calc(${position.x}% - 60px)`, top: `calc(${position.y}% - 60px)`, width: "120px", height: "120px" }} />
                                 <div className="absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#00C4A7] shadow-[0_0_0_8px_rgba(0,196,167,0.2)]" style={{ left: `${position.x}%`, top: `${position.y}%` }} />
                                 <div className="absolute left-4 top-4 rounded-xl bg-black/30 px-3 py-2 text-xs text-white/85 backdrop-blur">
