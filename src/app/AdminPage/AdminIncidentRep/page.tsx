@@ -31,6 +31,16 @@ const statusStyles: Record<IncidentStatus, { bg: string; text: string; dot: stri
     Cancelled: { bg: "bg-[#FEE2E2]", text: "text-[#B91C1C]", dot: "bg-[#EF4444]" },
 };
 
+const ITEMS_PER_PAGE = 5;
+
+const statusFilters = [
+    { label: "All", value: "" },
+    { label: "Received", value: "Received" },
+    { label: "In Progress", value: "In Progress" },
+    { label: "Completed", value: "Completed" },
+    { label: "Cancelled", value: "Cancelled" },
+]
+
 const statusOptions: IncidentStatus[] = ["Received", "In Progress", "Completed", "Cancelled"];
 
 function formatDateTime(value: string) {
@@ -119,6 +129,8 @@ export default function Page() {
     const [loading, setLoading] = useState(true);
     const [savingId, setSavingId] = useState<string | null>(null);
     const [error, setError] = useState("");
+    const [statusFilter, setStatusFilter] = useState<string>("");
+    const [currentPage, setCurrentPage] = useState(1);
 
     const loadIncidents = async () => {
         setLoading(true);
@@ -140,7 +152,7 @@ export default function Page() {
             setLoading(false);
         }
     };
-    
+
     useEffect(() => {
         void loadIncidents();
 
@@ -151,13 +163,16 @@ export default function Page() {
         return () => window.clearInterval(interval);
     }, []);
 
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [searchQuery, statusFilter]);
+
     const filteredIncidents = useMemo(() => {
         const query = searchQuery.trim().toLowerCase();
 
-        if (!query) return incidents;
-
         return incidents.filter((incident) => {
-            return [
+            const matchesStatus = !statusFilter || incident.status === statusFilter;
+            const matchesSearch = !query || [
                 incident.incident_code,
                 incident.incident_type,
                 incident.reporter_label,
@@ -168,8 +183,10 @@ export default function Page() {
             ]
                 .map((value) => String(value).toLowerCase())
                 .some((value) => value.includes(query));
+
+            return matchesStatus && matchesSearch;
         });
-    }, [incidents, searchQuery]);
+    }, [incidents, searchQuery, statusFilter]);
 
     const totals = useMemo(() => ({
         total: incidents.length,
@@ -177,6 +194,14 @@ export default function Page() {
         active: incidents.filter((incident) => incident.status === "In Progress").length,
         resolved: incidents.filter((incident) => incident.status === "Completed").length,
     }), [incidents]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredIncidents.length / ITEMS_PER_PAGE));
+    const safeCurrentPage = Math.min(currentPage, totalPages);
+    const paginatedIncidents = filteredIncidents.slice((safeCurrentPage - 1) * ITEMS_PER_PAGE, safeCurrentPage * ITEMS_PER_PAGE);
+
+    if (currentPage !== safeCurrentPage) {
+        setCurrentPage(safeCurrentPage);
+    }
 
     const updateStatus = async (incidentId: string, nextStatus: IncidentStatus) => {
         const previous = incidents;
@@ -248,81 +273,152 @@ export default function Page() {
                     <MetricCard label="Completed" value={totals.resolved} />
                 </div>
 
-                <div className="flex justify-between items-center [&>div]:max-w-full">
-                    <Searchbar placeholder="Search code, type, reporter, location, or status..." value={searchQuery} onChange={setSearchQuery} />
-                </div>
+                <section className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
+                    {/* top */}
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                        {/* Search bar */}
+                        <div className="relative w-full max-w-xl">
+                            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#94A3B8]" />
+                            <input
+                                value={searchQuery}
+                                onChange={(event) => setSearchQuery(event.target.value)}
+                                type="text"
+                                placeholder="Search by code, name, unit, facility, or date"
+                                className="w-full rounded-xl border border-[#E2E8F0] bg-white py-3 pl-11 pr-4 text-sm text-[#0B1F3A] outline-none transition focus:border-[#00C4A7]"
+                            />
+                        </div>
+                        {/* Status filter */}
+                        <div className="flex flex-wrap gap-2">
+                            {statusFilters.map((filter) => (
+                                <button
+                                    key={filter.value}
+                                    onClick={() => setStatusFilter(filter.value)}
+                                    className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${statusFilter === filter.value
+                                            ? 'border-[#00C4A7] bg-[#00C4A7] text-white'
+                                            : 'border-[#E2E8F0] bg-[#F3F4F6] text-[#0B1F3A] hover:bg-[#E2E8F0]'
+                                        }`}
+                                >
+                                    <Funnel className="inline-block h-4 w-4 mr-1" />
+                                    {filter.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    {/* bottom */}
+                    <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm">
+                        <div className="overflow-x-auto">
+                            <table className="w-full border-collapse text-left">
+                                <thead>
+                                    <tr className="border-b border-[#E2E8F0] bg-[#E2E8F0]/30">
+                                        <th className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">Incident ID</th>
+                                        <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Type</th>
+                                        <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Reported By</th>
+                                        <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Location</th>
+                                        <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Occurred</th>
+                                        <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Status</th>
+                                        <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#F1F5F9]">
+                                    {loading ? (
+                                        <tr>
+                                            <td colSpan={7} className="py-12 text-center text-sm text-[#94A3B8]">Loading incident reports...</td>
+                                        </tr>
+                                    ) : paginatedIncidents.length > 0 ? (
+                                        paginatedIncidents.map((incident) => {
+                                            const statusStyle = statusStyles[incident.status];
+
+                                            return (
+                                                <tr key={incident.id} className="transition-colors hover:bg-[#F8FAFC]/80">
+                                                    <td className="px-6 py-4.5 text-sm font-semibold text-[#0B1F3A]">{incident.incident_code}</td>
+                                                    <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">
+                                                        <button type="button" onClick={() => setSelectedIncident(incident)} className="text-left font-medium text-[#0B1F3A] hover:text-[#00A88E]">
+                                                            {incident.incident_type}
+                                                        </button>
+                                                        <p className="text-xs text-[#64748B]">Created {formatDateTime(incident.created_at)}</p>
+                                                    </td>
+                                                    <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{incident.reporter_label}</td>
+                                                    <td className="px-6 py-4.5 text-sm font-semibold text-[#475569]">{incident.location}</td>
+                                                    <td className="px-6 py-4.5 text-sm font-medium text-[#64748B]">{formatDateTime(incident.occurred_at)}</td>
+                                                    <td className="px-6 py-4.5">
+                                                        <select
+                                                            value={incident.status}
+                                                            onChange={(event) => void updateStatus(incident.id, event.target.value as IncidentStatus)}
+                                                            disabled={savingId === incident.id}
+                                                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold outline-none ${statusStyle.bg} ${statusStyle.text}`}
+                                                        >
+                                                            {statusOptions.map((statusOption) => <option key={statusOption} value={statusOption}>{statusOption}</option>)}
+                                                        </select>
+                                                    </td>
+                                                    <td className="px-6 py-4.5">
+                                                        <div className="flex flex-wrap gap-2">
+                                                            <button type="button" onClick={() => setSelectedIncident(incident)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0B1F3A] transition-colors hover:bg-[#F8FAFC]">
+                                                                <ClipboardList className="h-3.5 w-3.5" />
+                                                                Details
+                                                            </button>
+                                                            <button type="button" onClick={() => setMapIncident(incident)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0B1F3A] transition-colors hover:bg-[#F8FAFC]">
+                                                                <MapPinned className="h-3.5 w-3.5" />
+                                                                Geofence
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })
+                                    ) : (
+                                        <tr>
+                                            <td colSpan={7} className="py-12 text-center text-sm font-medium text-[#94A3B8]">No matching incident reports found.</td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        {filteredIncidents.length > 0 && (
+                            <div className="flex flex-col gap-3 border-t border-[#E2E8F0] bg-[#F8FAFC] px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+                                <p className="text-sm text-[#64748B]">
+                                    Showing {(safeCurrentPage - 1) * ITEMS_PER_PAGE + 1} to {Math.min(safeCurrentPage * ITEMS_PER_PAGE, filteredIncidents.length)} of {filteredIncidents.length}
+                                </p>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                                        disabled={safeCurrentPage === 1}
+                                        className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-medium text-[#0B1F3A] disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        Previous
+                                    </button>
+
+                                    {Array.from({ length: totalPages }, (_, index) => index + 1).map((page) => (
+                                        <button
+                                            key={page}
+                                            type="button"
+                                            onClick={() => setCurrentPage(page)}
+                                            className={`h-9 w-9 rounded-lg border text-sm font-semibold ${safeCurrentPage === page ? 'border-[#00C4A7] bg-[#00C4A7] text-white' : 'border-[#E2E8F0] bg-white text-[#0B1F3A]'}`}
+                                        >
+                                            {page}
+                                        </button>
+                                    ))}
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                                        disabled={safeCurrentPage === totalPages}
+                                        className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-medium text-[#0B1F3A] disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        Next
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </section>
+
 
                 {error && <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+                {/* table area */}
 
-                <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm">
-                    <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-left">
-                            <thead>
-                                <tr className="border-b border-[#E2E8F0] bg-[#E2E8F0]/30">
-                                    <th className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">Incident ID</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Type</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Reported By</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Location</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Occurred</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Status</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[#F1F5F9]">
-                                {loading ? (
-                                    <tr>
-                                        <td colSpan={7} className="py-12 text-center text-sm text-[#94A3B8]">Loading incident reports...</td>
-                                    </tr>
-                                ) : filteredIncidents.length > 0 ? (
-                                    filteredIncidents.map((incident) => {
-                                        const statusStyle = statusStyles[incident.status];
-
-                                        return (
-                                            <tr key={incident.id} className="transition-colors hover:bg-[#F8FAFC]/80">
-                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#0B1F3A]">{incident.incident_code}</td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">
-                                                    <button type="button" onClick={() => setSelectedIncident(incident)} className="text-left font-medium text-[#0B1F3A] hover:text-[#00A88E]">
-                                                        {incident.incident_type}
-                                                    </button>
-                                                    <p className="text-xs text-[#64748B]">Created {formatDateTime(incident.created_at)}</p>
-                                                </td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">{incident.reporter_label}</td>
-                                                <td className="px-6 py-4.5 text-sm font-semibold text-[#475569]">{incident.location}</td>
-                                                <td className="px-6 py-4.5 text-sm font-medium text-[#64748B]">{formatDateTime(incident.occurred_at)}</td>
-                                                <td className="px-6 py-4.5">
-                                                    <select
-                                                        value={incident.status}
-                                                        onChange={(event) => void updateStatus(incident.id, event.target.value as IncidentStatus)}
-                                                        disabled={savingId === incident.id}
-                                                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold outline-none ${statusStyle.bg} ${statusStyle.text}`}
-                                                    >
-                                                        {statusOptions.map((statusOption) => <option key={statusOption} value={statusOption}>{statusOption}</option>)}
-                                                    </select>
-                                                </td>
-                                                <td className="px-6 py-4.5">
-                                                    <div className="flex flex-wrap gap-2">
-                                                        <button type="button" onClick={() => setSelectedIncident(incident)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0B1F3A] transition-colors hover:bg-[#F8FAFC]">
-                                                            <ClipboardList className="h-3.5 w-3.5" />
-                                                            Details
-                                                        </button>
-                                                        <button type="button" onClick={() => setMapIncident(incident)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0B1F3A] transition-colors hover:bg-[#F8FAFC]">
-                                                            <MapPinned className="h-3.5 w-3.5" />
-                                                            Geofence
-                                                        </button>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })
-                                ) : (
-                                    <tr>
-                                        <td colSpan={7} className="py-12 text-center text-sm font-medium text-[#94A3B8]">No matching incident reports found.</td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
             </main>
 
             {selectedIncident && (

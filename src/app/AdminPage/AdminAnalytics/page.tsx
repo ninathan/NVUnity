@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import {
     ResponsiveContainer,
@@ -19,58 +19,142 @@ import { Sidebar } from "@/components/sideBar";
 
 export default function ReportsView() {
     const [activeTab, setActiveTab] = useState<"overview" | "vehicles" | "accounts">("overview");
+    const [kpiLoading, setKpiLoading] = useState(true);
+    const [kpiData, setKpiData] = useState({
+        totalAccounts: 0,
+        accountsThisMonth: 0,
+        registeredVehicles: 0,
+        vehiclesThisMonth: 0,
+        averageDailyEntries: 0,
+        completionRate: 0,
+        totalRequestsThisMonth: 0,
+        completedRequestsThisMonth: 0,
+        openRequestsThisMonth: 0,
+        completionRateThisMonth: 0,
+    });
+    const [categoryData, setCategoryData] = useState<{ name: string; value: number }[]>([]);
+    const [newAccountsData, setNewAccountsData] = useState<{ month: string; accounts: number }[]>([]);
+    const [registeredVehiclesData, setRegisteredVehiclesData] = useState<{ month: string; vehicles: number }[]>([]);
+    const [vehicleTrafficData, setVehicleTrafficData] = useState<{ month: string; logs: number }[]>([]);
 
-    const categoryData = [
-        { name: "Plumbing", value: 35 },
-        { name: "Electrical", value: 28 },
-        { name: "Maintenance", value: 22 },
-        { name: "Landscaping", value: 15 },
-    ];
+    useEffect(() => {
+        const loadKpiData = async () => {
+            const endDate = new Date();
+            const currentYear = endDate.getFullYear();
+            const startOfYear = new Date(currentYear, 0, 1);
+            const startOfNextMonth = new Date(currentYear, endDate.getMonth() + 1, 1);
+            const trafficParams = new URLSearchParams({
+                from: startOfYear.toISOString(),
+                to: startOfNextMonth.toISOString(),
+            });
 
-    const newAccountsData = [
-        { month: "Jan", accounts: 8 },
-        { month: "Feb", accounts: 12 },
-        { month: "Mar", accounts: 7 },
-        { month: "Apr", accounts: 15 },
-        { month: "May", accounts: 11 },
-        { month: "Jun", accounts: 18 },
-        { month: "Jul", accounts: 14 },
-        { month: "Aug", accounts: 9 },
-        { month: "Sep", accounts: 21 },
-        { month: "Oct", accounts: 16 },
-        { month: "Nov", accounts: 13 },
-        { month: "Dec", accounts: 19 },
-    ];
+            try {
+                const [usersResponse, vehiclesResponse, requestsResponse] = await Promise.all([
+                    fetch("/api/admin/users", { cache: "no-store" }),
+                    fetch(`/api/vehicle-monitoring?${trafficParams.toString()}`, { cache: "no-store" }),
+                    fetch("/api/service-requests", { cache: "no-store" }),
+                ]);
+                const [usersPayload, vehiclesPayload, requestsPayload] = await Promise.all([
+                    usersResponse.json().catch(() => ({})),
+                    vehiclesResponse.json().catch(() => ({})),
+                    requestsResponse.json().catch(() => []),
+                ]);
 
-    const registeredVehiclesData = [
-        { month: "Jan", vehicles: 5 },
-        { month: "Feb", vehicles: 9 },
-        { month: "Mar", vehicles: 6 },
-        { month: "Apr", vehicles: 11 },
-        { month: "May", vehicles: 8 },
-        { month: "Jun", vehicles: 14 },
-        { month: "Jul", vehicles: 10 },
-        { month: "Aug", vehicles: 7 },
-        { month: "Sep", vehicles: 16 },
-        { month: "Oct", vehicles: 12 },
-        { month: "Nov", vehicles: 9 },
-        { month: "Dec", vehicles: 15 },
-    ];
+                const users = Array.isArray(usersPayload?.users) ? usersPayload.users : [];
+                const registry = Array.isArray(vehiclesPayload?.registry) ? vehiclesPayload.registry : [];
+                const logs = Array.isArray(vehiclesPayload?.logs) ? vehiclesPayload.logs : [];
+                const requests = Array.isArray(requestsPayload)
+                    ? requestsPayload
+                    : Array.isArray(requestsPayload?.data)
+                        ? requestsPayload.data
+                        : [];
+                const currentMonth = endDate.getMonth();
+                const monthlyAccountCounts = Array.from({ length: 12 }, (_, month) => ({
+                    month: new Date(currentYear, month, 1).toLocaleString("en-US", { month: "short" }),
+                    accounts: 0,
+                }));
+                const monthlyVehicleCounts = Array.from({ length: 12 }, (_, month) => ({
+                    month: new Date(currentYear, month, 1).toLocaleString("en-US", { month: "short" }),
+                    vehicles: 0,
+                }));
+                users.forEach((user: { created_at?: string }) => {
+                    const createdAt = new Date(user.created_at ?? "");
+                    if (createdAt.getFullYear() !== currentYear) return;
 
-    const vehicleTrafficData = [
-        { month: "Jan", entry: 312, exit: 298 },
-        { month: "Feb", exit: 275, entry: 284 },
-        { month: "Mar", entry: 340, exit: 325 },
-        { month: "Apr", entry: 378, exit: 361 },
-        { month: "May", entry: 355, exit: 342 },
-        { month: "Jun", entry: 402, exit: 389 },
-        { month: "Jul", entry: 388, exit: 374 },
-        { month: "Aug", entry: 421, exit: 408 },
-        { month: "Sep", entry: 395, exit: 381 },
-        { month: "Oct", entry: 367, exit: 354 },
-        { month: "Nov", entry: 343, exit: 329 },
-        { month: "Dec", entry: 410, exit: 397 },
-    ];
+                    const month = createdAt.getMonth();
+                    monthlyAccountCounts[month].accounts += 1;
+                });
+                registry.forEach((vehicle: { created_at?: string }) => {
+                    const createdAt = new Date(vehicle.created_at ?? "");
+                    if (createdAt.getFullYear() !== currentYear) return;
+
+                    const month = createdAt.getMonth();
+                    monthlyVehicleCounts[month].vehicles += 1;
+                });
+                const monthlyTrafficCounts = Array.from({ length: 12 }, (_, month) => ({
+                    month: new Date(currentYear, month, 1).toLocaleString("en-US", { month: "short" }),
+                    logs: 0,
+                }));
+                logs.forEach((log: { detected_at?: string }) => {
+                    const detectedAt = new Date(log.detected_at ?? "");
+                    if (detectedAt.getFullYear() !== currentYear) return;
+
+                    monthlyTrafficCounts[detectedAt.getMonth()].logs += 1;
+                });
+                const recentLogs = logs.filter((log: { detected_at?: string }) => {
+                    const detectedAt = new Date(log.detected_at ?? "").getTime();
+                    return !Number.isNaN(detectedAt) && detectedAt >= endDate.getTime() - (30 * 24 * 60 * 60 * 1000);
+                });
+                const createdThisMonth = (item: { created_at?: string }) => {
+                    const createdAt = new Date(item.created_at ?? "");
+                    return createdAt.getMonth() === currentMonth && createdAt.getFullYear() === currentYear;
+                };
+                const completedRequests = requests.filter((request: { status?: string }) =>
+                    String(request.status ?? "").trim().toLowerCase() === "completed",
+                ).length;
+                const requestsThisMonth = requests.filter(createdThisMonth);
+                const completedRequestsThisMonth = requestsThisMonth.filter((request: { status?: string }) =>
+                    String(request.status ?? "").trim().toLowerCase() === "completed",
+                ).length;
+                const openRequestsThisMonth = requestsThisMonth.filter((request: { status?: string }) => {
+                    const status = String(request.status ?? "").trim().toLowerCase();
+                    return status === "pending" || status === "received" || status === "in progress" || status === "in-progress";
+                }).length;
+                const categoryCounts = new Map<string, number>();
+                requests.forEach((request: { request_type?: string; category?: string; created_at?: string }) => {
+                    if (!createdThisMonth(request)) return;
+
+                    const category = String(request.request_type ?? request.category ?? "Other").trim() || "Other";
+                    categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
+                });
+
+                setKpiData({
+                    totalAccounts: users.length,
+                    accountsThisMonth: users.filter(createdThisMonth).length,
+                    registeredVehicles: registry.length,
+                    vehiclesThisMonth: registry.filter(createdThisMonth).length,
+                    averageDailyEntries: Math.round((recentLogs.length / 30) * 10) / 10,
+                    completionRate: requests.length ? Math.round((completedRequests / requests.length) * 100) : 0,
+                    totalRequestsThisMonth: requestsThisMonth.length,
+                    completedRequestsThisMonth,
+                    openRequestsThisMonth,
+                    completionRateThisMonth: requestsThisMonth.length
+                        ? Math.round((completedRequestsThisMonth / requestsThisMonth.length) * 100)
+                        : 0,
+                });
+                setCategoryData(Array.from(categoryCounts, ([name, value]) => ({ name, value })));
+                setNewAccountsData(monthlyAccountCounts);
+                setRegisteredVehiclesData(monthlyVehicleCounts);
+                setVehicleTrafficData(monthlyTrafficCounts);
+            } catch (error) {
+                console.error("Failed loading analytics KPI data", error);
+            } finally {
+                setKpiLoading(false);
+            }
+        };
+
+        void loadKpiData();
+    }, []);
 
     const vehicleTypeData = [
         { name: "Sedan", value: 148, color: "#00C4A7" },
@@ -81,10 +165,10 @@ export default function ReportsView() {
     ];
 
     const kpiCards = [
-        { label: "Total Accounts", value: "163", sub: "+19 this month", trend: "up" },
-        { label: "Registered Vehicles", value: "348", sub: "+15 this month", trend: "up" },
-        { label: "Avg Daily Entries", value: "47", sub: "Last 30 days", trend: "neutral" },
-        { label: "Completion Rate", value: "94%", sub: "Service requests", trend: "up" },
+        { label: "Total Accounts", value: kpiLoading ? "..." : String(kpiData.totalAccounts), sub: `+${kpiData.accountsThisMonth} this month`, trend: "up" },
+        { label: "Registered Vehicles", value: kpiLoading ? "..." : String(kpiData.registeredVehicles), sub: `+${kpiData.vehiclesThisMonth} this month`, trend: "up" },
+        { label: "Avg Daily Entries", value: kpiLoading ? "..." : String(kpiData.averageDailyEntries), sub: "Last 30 days", trend: "neutral" },
+        { label: "Completion Rate", value: kpiLoading ? "..." : `${kpiData.completionRate}%`, sub: "Service requests", trend: "up" },
     ];
 
     const tabs = [
@@ -149,24 +233,30 @@ export default function ReportsView() {
                             <h3 className="font-semibold text-[#0B1F3A]  text-xl mb-1">Service Requests by Category</h3>
                             <p className="text-m text-[#64748B] mb-4">Current month breakdown</p>
                             <div className="w-full h-[260px]">
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <PieChart>
-                                        <Pie
-                                            data={categoryData}
-                                            cx="50%"
-                                            cy="50%"
-                                            labelLine={false}
-                                            label={({ name, percent = 0 }: { name?: string; percent?: number }) => `${name ?? ""} ${(percent * 100).toFixed(0)}%`}
-                                            outerRadius={95}
-                                            dataKey="value"
-                                        >
-                                            {categoryData.map((_, index) => (
-                                                <Cell key={`cell-${index}`} fill={["#00C4A7", "#3B82F6", "#F59E0B", "#10B981"][index % 4]} />
-                                            ))}
-                                        </Pie>
-                                        <Tooltip contentStyle={{ background: "white", borderColor: "#d5d6d7", color: "var(--foreground)" }} itemStyle={{ color: "#0B1F3A" }} />
-                                    </PieChart>
-                                </ResponsiveContainer>
+                                {categoryData.length === 0 ? (
+                                    <div className="flex h-full items-center justify-center text-sm text-[#94A3B8]">
+                                        No service requests this month.
+                                    </div>
+                                ) : (
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <PieChart>
+                                            <Pie
+                                                data={categoryData}
+                                                cx="50%"
+                                                cy="50%"
+                                                labelLine={false}
+                                                label={({ name, percent = 0 }: { name?: string; percent?: number }) => `${name ?? ""} ${(percent * 100).toFixed(0)}%`}
+                                                outerRadius={95}
+                                                dataKey="value"
+                                            >
+                                                {categoryData.map((_, index) => (
+                                                    <Cell key={`cell-${index}`} fill={["#00C4A7", "#3B82F6", "#F59E0B", "#10B981"][index % 4]} />
+                                                ))}
+                                            </Pie>
+                                            <Tooltip contentStyle={{ background: "white", borderColor: "#d5d6d7", color: "var(--foreground)" }} itemStyle={{ color: "#0B1F3A" }} />
+                                        </PieChart>
+                                    </ResponsiveContainer>
+                                )}
                             </div>
                         </div>
 
@@ -175,10 +265,28 @@ export default function ReportsView() {
                             <p className="text-m text-[#64748B] mb-6">Month-to-date snapshot</p>
                             <div className="space-y-5">
                                 {[
-                                    { label: "Avg. Response Time", value: "2.4 hrs", pct: 76 },
-                                    { label: "Completion Rate", value: "94%", pct: 94 },
-                                    { label: "Resident Satisfaction", value: "4.7 / 5.0", pct: 94 },
-                                    { label: "Total Requests (MTD)", value: "156", pct: 62 },
+                                    {
+                                        label: "Total Requests (MTD)",
+                                        value: kpiLoading ? "..." : String(kpiData.totalRequestsThisMonth),
+                                        pct: kpiLoading ? 0 : Math.min(100, kpiData.totalRequestsThisMonth ? 100 : 0),
+                                    },
+                                    {
+                                        label: "Completed Requests (MTD)",
+                                        value: kpiLoading ? "..." : String(kpiData.completedRequestsThisMonth),
+                                        pct: kpiLoading ? 0 : kpiData.completionRateThisMonth,
+                                    },
+                                    {
+                                        label: "Open Requests (MTD)",
+                                        value: kpiLoading ? "..." : String(kpiData.openRequestsThisMonth),
+                                        pct: kpiLoading ? 0 : kpiData.totalRequestsThisMonth
+                                            ? Math.round((kpiData.openRequestsThisMonth / kpiData.totalRequestsThisMonth) * 100)
+                                            : 0,
+                                    },
+                                    {
+                                        label: "Completion Rate (MTD)",
+                                        value: kpiLoading ? "..." : `${kpiData.completionRateThisMonth}%`,
+                                        pct: kpiLoading ? 0 : kpiData.completionRateThisMonth,
+                                    },
                                 ].map(({ label, value, pct }) => (
                                     <div key={label}>
                                         <div className="flex justify-between items-center mb-1.5">
@@ -209,7 +317,9 @@ export default function ReportsView() {
                                     <p className="text-m text-[#64748B] mt-0.5">Resident account registrations · Jan – Dec 2026</p>
                                 </div>
                                 <div className="text-right">
-                                    <p className="text-2xl font-bold font-display text-[#00C4A7]">163</p>
+                                    <p className="text-2xl font-bold font-display text-[#00C4A7]">
+                                        {kpiLoading ? "..." : newAccountsData.reduce((total, item) => total + item.accounts, 0)}
+                                    </p>
                                     <p className="text-xs text-[#64748B]">Total YTD</p>
                                 </div>
                             </div>
@@ -256,7 +366,9 @@ export default function ReportsView() {
                                     <p className="text-m text-[#64748B] mt-0.5">New vehicle registrations · Jan – Dec 2026</p>
                                 </div>
                                 <div className="text-right">
-                                    <p className="text-2xl font-bold font-display text-[#0B1F3A]">122</p>
+                                    <p className="text-2xl font-bold font-display text-[#0B1F3A]">
+                                        {kpiLoading ? "..." : registeredVehiclesData.reduce((total, item) => total + item.vehicles, 0)}
+                                    </p>
                                     <p className="text-xs text-[#64748B]">Total YTD</p>
                                 </div>
                             </div>
@@ -267,7 +379,8 @@ export default function ReportsView() {
                                         <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#64748B" }} axisLine={true} tickLine={true} />
                                         <YAxis tick={{ fontSize: 11, fill: "#64748B" }} axisLine={true} tickLine={true} />
                                         <Tooltip
-                                            contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12, color: "var(--foreground)" }}
+                                            contentStyle={{ background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 8, fontSize: 12, color: "#0B1F3A" }}
+                                            itemStyle={{ color: "#0B1F3A" }}
                                             cursor={{ fill: "rgba(99,102,241,0.05)" }}
                                         />
                                         <Bar dataKey="vehicles" name="Registered Vehicles" fill="var(--primary)" radius={[4, 4, 0, 0]} />
@@ -279,39 +392,29 @@ export default function ReportsView() {
                         <div className="bg-card border border-border rounded-xl p-6 shadow-sm">
                             <div className="flex items-start justify-between mb-4">
                                 <div>
-                                    <h3 className="font-semibold text-[#0B1F3A] text-xl">Vehicle Entry & Exit per Month</h3>
-                                    <p className="text-m text-[#64748B] mt-0.5">Gate traffic volume · Jan – Dec 2026</p>
-                                </div>
-                                <div className="flex items-center gap-4 text-xs font-medium text-[#64748B]">
-                                    <span className="flex items-center gap-1.5">
-                                        <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: "#00C4A7" }} />
-                                        Entry
-                                    </span>
-                                    <span className="flex items-center gap-1.5">
-                                        <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: "#F59E0B" }} />
-                                        Exit
-                                    </span>
+                                    <h3 className="font-semibold text-[#0B1F3A] text-xl">Vehicle Plate Logs per Month</h3>
+                                    <p className="text-m text-[#64748B] mt-0.5">Plate detection volume · Jan – Dec 2026</p>
                                 </div>
                             </div>
                             <div className="w-full h-[240px]">
                                 <ResponsiveContainer width="100%" height="100%">
-                                    <BarChart data={vehicleTrafficData} barSize={14} barGap={2}>
+                                    <BarChart data={vehicleTrafficData} barSize={28}>
                                         <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                                         <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#64748B" }} axisLine={true} tickLine={false} />
                                         <YAxis tick={{ fontSize: 11, fill: "#64748B" }} axisLine={true} tickLine={false} />
                                         <Tooltip
-                                            contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12, color: "var(--foreground)" }}
+                                            contentStyle={{ background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 8, fontSize: 12, color: "#0B1F3A", opacity: 1 }}
+                                            itemStyle={{ color: "#0B1F3A" }}
                                             cursor={{ fill: "rgba(0,196,167,0.04)" }}
                                         />
-                                        <Bar dataKey="entry" name="Entry" fill="#00C4A7" radius={[3, 3, 0, 0]} />
-                                        <Bar dataKey="exit" name="Exit" fill="#F59E0B" radius={[3, 3, 0, 0]} />
+                                        <Bar dataKey="logs" name="Plate Logs" fill="#00C4A7" radius={[3, 3, 0, 0]} />
                                     </BarChart>
                                 </ResponsiveContainer>
                             </div>
                         </div>
 
                         <div className="grid lg:grid-cols-2 gap-6">
-                            <div className="bg-card border border-border rounded-xl p-6 shadow-sm">
+                            {/* <div className="bg-card border border-border rounded-xl p-6 shadow-sm">
                                 <h3 className="font-semibold text-[#0B1F3A] text-xl mb-1">Vehicle Type Distribution</h3>
                                 <p className="text-m text-[#64748B] mb-4">All registered vehicles · 2026</p>
                                 <div className="w-full h-[240px]">
@@ -340,9 +443,9 @@ export default function ReportsView() {
                                         </PieChart>
                                     </ResponsiveContainer>
                                 </div>
-                            </div>
+                            </div> */}
 
-                            <div className="bg-card border border-border rounded-xl p-6 shadow-sm flex flex-col justify-between">
+                            {/* <div className="bg-card border border-border rounded-xl p-6 shadow-sm flex flex-col justify-between">
                                 <div>
                                     <h3 className="font-semibold text-[#0B1F3A] mb-1">Type Breakdown</h3>
                                     <p className="text-m text-[#64748B] mb-5">By registration count</p>
@@ -383,7 +486,7 @@ export default function ReportsView() {
                                         {vehicleTypeData.reduce((s, d) => s + d.value, 0)}
                                     </span>
                                 </div>
-                            </div>
+                            </div> */}
                         </div>
                     </div>
                 )}

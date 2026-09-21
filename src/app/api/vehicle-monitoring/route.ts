@@ -32,13 +32,26 @@ export async function GET(request: NextRequest) {
         const supabase = createSupabaseAdminClient();
         const searchParams = request.nextUrl.searchParams;
         const query = searchParams.get("query")?.trim().toLowerCase() ?? "";
+        const from = searchParams.get("from");
+        const to = searchParams.get("to");
+        const fromDate = from ? new Date(from) : null;
+        const toDate = to ? new Date(to) : null;
+
+        let plateLogsQuery = supabase
+            .from("plate_logs")
+            .select("id, plate_number, plate_type, confidence, detected_at, camera_name, image_url, status")
+            .order("detected_at", { ascending: false });
+
+        if (fromDate && !Number.isNaN(fromDate.getTime())) {
+            plateLogsQuery = plateLogsQuery.gte("detected_at", fromDate.toISOString());
+        }
+
+        if (toDate && !Number.isNaN(toDate.getTime())) {
+            plateLogsQuery = plateLogsQuery.lt("detected_at", toDate.toISOString());
+        }
 
         const [plateLogsResult, registryResult] = await Promise.all([
-            supabase
-                .from("plate_logs")
-                .select("id, plate_number, plate_type, confidence, detected_at, camera_name, image_url, status")
-                .order("detected_at", { ascending: false })
-                .limit(100),
+            plateLogsQuery.limit(fromDate || toDate ? 1000 : 100),
             supabase
                 .from("vehicle_plate_registry")
                 .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at")
@@ -64,29 +77,29 @@ export async function GET(request: NextRequest) {
                 ...(log as PlateLogRecord),
                 matched_owner: registryEntry
                     ? {
-                          full_name: registryEntry.full_name,
-                          resident_type: registryEntry.resident_type,
-                          unit_number: registryEntry.unit_number,
-                          notes: registryEntry.notes,
-                      }
+                        full_name: registryEntry.full_name,
+                        resident_type: registryEntry.resident_type,
+                        unit_number: registryEntry.unit_number,
+                        notes: registryEntry.notes,
+                    }
                     : null,
             };
         });
 
         const filteredLogs = query
             ? logs.filter((log) => {
-                  return [
-                      log.plate_number,
-                      log.plate_type ?? "",
-                      log.camera_name ?? "",
-                      log.status ?? "",
-                      log.matched_owner?.full_name ?? "",
-                      log.matched_owner?.resident_type ?? "",
-                      log.matched_owner?.unit_number ?? "",
-                  ]
-                      .map((value) => String(value).toLowerCase())
-                      .some((value) => value.includes(query));
-              })
+                return [
+                    log.plate_number,
+                    log.plate_type ?? "",
+                    log.camera_name ?? "",
+                    log.status ?? "",
+                    log.matched_owner?.full_name ?? "",
+                    log.matched_owner?.resident_type ?? "",
+                    log.matched_owner?.unit_number ?? "",
+                ]
+                    .map((value) => String(value).toLowerCase())
+                    .some((value) => value.includes(query));
+            })
             : logs;
 
         return NextResponse.json({
@@ -133,16 +146,16 @@ export async function POST(request: NextRequest) {
 
         const mutation = existingEntry
             ? supabase
-                  .from("vehicle_plate_registry")
-                  .update(savePayload)
-                  .eq("id", existingEntry.id)
-                  .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at")
-                  .single()
+                .from("vehicle_plate_registry")
+                .update(savePayload)
+                .eq("id", existingEntry.id)
+                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at")
+                .single()
             : supabase
-                  .from("vehicle_plate_registry")
-                  .insert(savePayload)
-                  .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at")
-                  .single();
+                .from("vehicle_plate_registry")
+                .insert(savePayload)
+                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at")
+                .single();
 
         const { data, error } = await mutation;
 

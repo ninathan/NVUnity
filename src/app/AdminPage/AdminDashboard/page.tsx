@@ -16,6 +16,35 @@ const AdminDashboardPage = () => {
     const router = useRouter();
     const [supabase] = useState(() => createSupabaseBrowserClient());
     const [checkingAuth, setCheckingAuth] = useState(true);
+    const [stats, setStats] = useState([
+        {
+            title: 'Active Service Requests',
+            value: 0,
+            icon: Activity,
+            subtext: '0 urgent',
+            trend: { value: '0%', isPositive: true },
+        },
+        {
+            title: "Today's Reservations",
+            value: 0,
+            icon: Calendar,
+            subtext: '0 confirmed',
+            trend: { value: '0%', isPositive: true },
+        },
+        {
+            title: 'Open Incidents',
+            value: 0,
+            icon: Car,
+            subtext: '0 urgent',
+            trend: { value: '0%', isPositive: false },
+        },
+        {
+            title: 'Total Residents',
+            value: 0,
+            icon: Users,
+            subtext: 'Registry records',
+        },
+    ]);
 
     useEffect(() => {
         if (!supabase) {
@@ -62,6 +91,87 @@ const AdminDashboardPage = () => {
         };
     }, [router, supabase]);
 
+    useEffect(() => {
+        const loadDashboardStats = async () => {
+            try {
+                const [serviceRequestsResponse, reservationsResponse, incidentResponse, vehicleResponse] = await Promise.all([
+                    fetch('/api/service-requests', { cache: 'no-store' }),
+                    fetch('/api/reservations', { cache: 'no-store' }),
+                    fetch('/api/incident-reports', { cache: 'no-store' }),
+                    fetch('/api/vehicle-monitoring', { cache: 'no-store' }),
+                ]);
+
+                const serviceRequestsPayload = await serviceRequestsResponse.json().catch(() => []);
+                const reservationsPayload = await reservationsResponse.json().catch(() => ({ reservations: [] }));
+                const incidentPayload = await incidentResponse.json().catch(() => ({ incidents: [] }));
+                const vehiclePayload = await vehicleResponse.json().catch(() => ({ registry: [] }));
+
+                const serviceRequests = Array.isArray(serviceRequestsPayload)
+                    ? serviceRequestsPayload
+                    : Array.isArray(serviceRequestsPayload.data)
+                        ? serviceRequestsPayload.data
+                        : [];
+
+                const reservations = Array.isArray(reservationsPayload?.reservations)
+                    ? reservationsPayload.reservations
+                    : [];
+
+                const incidents = Array.isArray(incidentPayload?.incidents)
+                    ? incidentPayload.incidents
+                    : [];
+
+                const registry = Array.isArray(vehiclePayload?.registry)
+                    ? vehiclePayload.registry
+                    : [];
+
+                const today = new Date().toISOString().slice(0, 10);
+                const activeServiceRequests = serviceRequests.filter((request: any) => {
+                    const status = String(request.status ?? '').trim();
+                    return status === 'Pending' || status === 'In-Progress';
+                }).length;
+                const urgentServiceRequests = serviceRequests.filter((request: any) => String(request.priority ?? '').toLowerCase() === 'high').length;
+                const todayReservations = reservations.filter((reservation: any) => String(reservation.reservation_date ?? '').slice(0, 10) === today).length;
+                const confirmedReservations = reservations.filter((reservation: any) => reservation.status === 'Confirmed').length;
+                const openIncidents = incidents.filter((incident: any) => incident.status !== 'Completed' && incident.status !== 'Cancelled').length;
+                const urgentIncidents = incidents.filter((incident: any) => incident.status !== 'Completed' && incident.status !== 'Cancelled').length;
+
+                setStats([
+                    {
+                        title: 'Active Service Requests',
+                        value: activeServiceRequests,
+                        icon: Activity,
+                        subtext: `${urgentServiceRequests} urgent`,
+                        trend: { value: `${Math.min(99, activeServiceRequests)}%`, isPositive: activeServiceRequests > 0 },
+                    },
+                    {
+                        title: "Today's Reservations",
+                        value: todayReservations,
+                        icon: Calendar,
+                        subtext: `${confirmedReservations} confirmed`,
+                        trend: { value: `${Math.min(99, confirmedReservations)}%`, isPositive: confirmedReservations >= 0 },
+                    },
+                    {
+                        title: 'Open Incidents',
+                        value: openIncidents,
+                        icon: Car,
+                        subtext: `${urgentIncidents} active`,
+                        trend: { value: `${Math.min(99, openIncidents)}%`, isPositive: openIncidents === 0 },
+                    },
+                    {
+                        title: 'Total Residents',
+                        value: registry.length,
+                        icon: Users,
+                        subtext: 'Registry records',
+                    },
+                ]);
+            } catch (error) {
+                console.error('Failed loading dashboard stats', error);
+            }
+        };
+
+        void loadDashboardStats();
+    }, []);
+
     if (checkingAuth) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-white text-[#0B1F3A]">
@@ -69,34 +179,6 @@ const AdminDashboardPage = () => {
             </div>
         );
     }
-
-    // Configured data array matching your layout snapshot
-    const stats = [
-        {
-            title: "Active Service Requests",
-            value: "24",
-            icon: Activity,
-            subtext: "8 urgent",
-            trend: { value: "12%", isPositive: false },
-        },
-        {
-            title: "Today's Reservations",
-            value: "12",
-            icon: Calendar,
-            trend: { value: "15%", isPositive: true },
-        },
-        // {
-        //     title: "Vehicle Logs Today",
-        //     value: "245",
-        //     icon: Car,
-        //     trend: { value: "8%", isPositive: true },
-        // },
-        {
-            title: "Total Residents",
-            value: "486",
-            icon: Users,
-        },
-    ];
 
     return (
         <div className='flex bg-white min-h-screen'>

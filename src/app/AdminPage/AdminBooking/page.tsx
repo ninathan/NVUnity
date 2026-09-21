@@ -297,10 +297,25 @@ export default function AdminBookingPage() {
                         value={formatCurrency(totalRevenue)}
                         subtext="Total value across reservations"
                     />
+                    <InfoCard
+                        className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
+                        title="Most Booked"
+                        value={mostBookedFacility}
+                        subtext="Facility with the highest booking count"
+                    />
+                    <InfoCard
+                        className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
+                        title="Search Results"
+                        value={filteredReservations.length}
+                        subtext="Bookings matching current filters"
+                    />
                 </div>
+                
 
                 <section className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
+                    {/* top */}
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                        {/* Search bar */}
                         <div className="relative w-full max-w-xl">
                             <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#94A3B8]" />
                             <input
@@ -311,7 +326,7 @@ export default function AdminBookingPage() {
                                 className="w-full rounded-xl border border-[#E2E8F0] bg-white py-3 pl-11 pr-4 text-sm text-[#0B1F3A] outline-none transition focus:border-[#00C4A7]"
                             />
                         </div>
-
+                        {/* Status filters */}
                         <div className="flex flex-wrap gap-2">
                             {statusFilters.map((filter) => {
                                 const isActive = statusFilter === filter;
@@ -333,7 +348,8 @@ export default function AdminBookingPage() {
                             })}
                         </div>
                     </div>
-
+                    {/* bottom */}
+                    {/* Table area */}
                     <div className="overflow-x-auto rounded-2xl border border-[#E2E8F0]">
                         <table className="w-full border-collapse text-left">
                             <thead>
@@ -412,17 +428,17 @@ export default function AdminBookingPage() {
                     </div>
 
                     {!loading && !error && filteredReservations.length > 0 && (
-                        <div className="flex flex-col gap-3 border-t border-[#E2E8F0] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex flex-col gap-3 border-t border-[#E2E8F0] bg-[#F8FAFC] px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
                             <p className="text-sm text-slate-500">
                                 Showing {(currentPage - 1) * pageSize + 1}-{Math.min(currentPage * pageSize, filteredReservations.length)} of {filteredReservations.length}
                             </p>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                                 <button
                                     type="button"
                                     onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
                                     disabled={currentPage === 1}
-                                    className="rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm font-semibold text-slate-700 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-medium text-[#0B1F3A] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     Previous
                                 </button>
@@ -435,7 +451,7 @@ export default function AdminBookingPage() {
                                     type="button"
                                     onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
                                     disabled={currentPage === totalPages}
-                                    className="rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm font-semibold text-slate-700 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-medium text-[#0B1F3A] transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     Next
                                 </button>
@@ -444,22 +460,10 @@ export default function AdminBookingPage() {
                     )}
                 </section>
 
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    <InfoCard
-                        className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
-                        title="Most Booked"
-                        value={mostBookedFacility}
-                        subtext="Facility with the highest booking count"
-                    />
-                    <InfoCard
-                        className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
-                        title="Search Results"
-                        value={filteredReservations.length}
-                        subtext="Bookings matching current filters"
-                    />
-                </div>
+                
             </main>
 
+            {/* Details modal */}
             {selectedReservation && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
                     <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-2xl">

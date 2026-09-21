@@ -14,6 +14,31 @@ export async function GET() {
     if (adminErr) console.warn('nv_admin fetch error', adminErr.message);
     if (publicErr) console.warn('public fetch error', publicErr.message);
 
+    const normalizePublicStatus = (status: string | null | undefined) => {
+      const value = String(status ?? '').trim();
+      if (!value) return 'Pending';
+
+      const normalized = value.toLowerCase();
+      if (normalized === 'in progress' || normalized === 'in-progress') return 'In-Progress';
+      if (normalized === 'received' || normalized === 'pending') return 'Pending';
+      if (normalized === 'completed') return 'Completed';
+      if (normalized === 'approved') return 'Approved';
+
+      return value;
+    };
+
+    const normalizePublicPriority = (priority: string | null | undefined) => {
+      const value = String(priority ?? '').trim();
+      if (!value) return 'Medium';
+
+      const normalized = value.toLowerCase();
+      if (normalized === 'urgent' || normalized === 'high') return 'High';
+      if (normalized === 'normal' || normalized === 'medium') return 'Medium';
+      if (normalized === 'low' || normalized === 'minor') return 'Low';
+
+      return value;
+    };
+
     const normalizePublic = (row: any) => ({
       id: row.id,
       request_code: row.request_code,
@@ -23,8 +48,8 @@ export async function GET() {
       unit_number: row.location || null,
       // try common contact fields for resident name
       resident_name: row.resolved_resident_name || row.requester_name || row.contact_name || row.contact || null,
-      priority: (row.priority === 'urgent' ? 'High' : row.priority === 'normal' ? 'Medium' : 'Low'),
-      status: (row.status === 'In Progress' ? 'in-progress' : row.status === 'Received' ? 'pending' : row.status === 'Completed' ? 'completed' : 'pending'),
+      priority: normalizePublicPriority(row.priority),
+      status: normalizePublicStatus(row.status),
       photos: row.photos || [],
       created_at: row.created_at
     });

@@ -5,35 +5,57 @@ export async function PATCH(req: Request, context: any) {
   const supabase = createSupabaseAdminClient();
   try {
     const body = await req.json();
-    const { status } = body;
+    const { status, priority } = body;
 
-    if (!status) return NextResponse.json({ error: 'Missing status' }, { status: 400 });
+    const hasStatus = typeof status === 'string' && status.trim().length > 0;
+    const hasPriority = typeof priority === 'string' && priority.trim().length > 0;
+
+    if (!hasStatus && !hasPriority) {
+      return NextResponse.json({ error: 'Missing status or priority' }, { status: 400 });
+    }
 
     const params = await context.params;
     const id = params?.id;
     if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
 
-    // Try updating admin table first
+    const mapStatus = (s: string) => {
+      const value = s.trim();
+      const normalized = value.toLowerCase();
+      if (normalized === 'pending' || normalized === 'received') return 'Received';
+      if (normalized === 'in-progress' || normalized === 'in progress') return 'In Progress';
+      if (normalized === 'completed') return 'Completed';
+      if (normalized === 'approved') return 'Completed';
+      return 'Received';
+    };
+
+    const mapPriority = (p: string) => {
+      const value = p.trim();
+      const normalized = value.toLowerCase();
+      if (normalized === 'high' || normalized === 'urgent') return 'urgent';
+      if (normalized === 'medium' || normalized === 'normal') return 'normal';
+      if (normalized === 'low' || normalized === 'minor') return 'low';
+      return 'normal';
+    };
+
+    const adminPayload: Record<string, string> = {};
+    if (hasStatus) adminPayload.status = status.trim();
+    if (hasPriority) adminPayload.priority = mapPriority(priority);
+
     const { data, error } = await supabase
       .from('nv_admin.service_requests')
-      .update({ status })
+      .update(adminPayload)
       .eq('id', id)
       .select()
       .single();
 
     if (error) {
-      // If admin update failed because not found, attempt to update public table
-      // Map admin status to public status values
-      const mapStatus = (s: string) => {
-        if (s === 'in-progress') return 'In Progress';
-        if (s === 'completed') return 'Completed';
-        if (s === 'approved') return 'Completed';
-        return 'Received';
-      }
-      const publicStatus = mapStatus(status as string);
+      const publicPayload: Record<string, string> = {};
+      if (hasStatus) publicPayload.status = mapStatus(status);
+      if (hasPriority) publicPayload.priority = mapPriority(priority);
+
       const { data: pubData, error: pubErr } = await supabase
         .from('service_requests')
-        .update({ status: publicStatus })
+        .update(publicPayload)
         .eq('id', id)
         .select()
         .single();

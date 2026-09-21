@@ -193,7 +193,7 @@ function parseTimeToMinutes(timeValue: string) {
 function formatReservationRange(startTime: string, endTime: string | null) {
   return endTime ? `${startTime} - ${endTime}` : startTime;
 }
-
+// 
 function formatDurationLabel(durationMinutes: number) {
   if (durationMinutes < 60) {
     return `${durationMinutes}m`;
@@ -333,7 +333,8 @@ function getAvailableDurations(startTime: string, closingTime: string, occupiedS
   const maxDuration = findMaxAvailableDuration(startTime, closingTime, occupiedSlots);
   const durations: number[] = [];
 
-  for (let duration = 30; duration <= maxDuration; duration += 30) {
+  // Generate durations in 1-hour increments (60 minutes) up to the maximum available duration
+  for (let duration = 60; duration <= maxDuration; duration += 60) {
     durations.push(duration);
   }
 
