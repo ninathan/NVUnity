@@ -460,7 +460,20 @@ export default function AdminBookingPage() {
                     )}
                 </section>
 
-                
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    <InfoCard
+                        className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
+                        title="Most Booked"
+                        value={mostBookedFacility}
+                        subtext="Facility with the highest booking count"
+                    />
+                    <InfoCard
+                        className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
+                        title="Search Results"
+                        value={filteredReservations.length}
+                        subtext="Bookings matching current filters"
+                    />
+                </div>
             </main>
 
             {/* Details modal */}
