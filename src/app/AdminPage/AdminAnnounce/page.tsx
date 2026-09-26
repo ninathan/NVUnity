@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Edit, Plus, Trash2, X } from "lucide-react";
-import { Sidebar } from "@/components/sideBar";
+import { Sidebar } from "@/components/sideBarAd";
 
 type AnnouncementType = "important" | "maintenance" | "reminder" | "event";
 type AnnouncementStatus = "draft" | "published";
@@ -145,7 +145,7 @@ export default function AnnouncementsView() {
                         <h1 className="text-3xl font-bold font-display tracking-tight text-[#0B1F3A]">
                             Announcements Management
                         </h1>
-                        <p className="text-[#64748B] text-sm mt-1">
+                        <p className="text-[#64748B] text-xl mt-1">
                             Create, edit, and broadcast notices to residents.
                         </p>
                     </div>

@@ -17,6 +17,8 @@ export default function AdminLoginPage() {
     const [rememberMe, setRememberMe] = useState(false);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
+    
+
 
     const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -49,13 +51,52 @@ export default function AdminLoginPage() {
                 return;
             }
 
+            const user = data.user;
+
+            if (!user) {
+                setError("User not found. Please check your credentials.");
+                return;
+            }
+
+            // check email
             if (!isNvunityEmail(data.user?.email ?? email)) {
                 await supabase.auth.signOut();
                 setError("Only @nvunity email addresses can access this portal.");
                 return;
             }
 
-            router.replace("/AdminPage/AdminDashboard");
+            const {data: staff, error: staffError} = await supabase
+                .from("admin_users")
+                .select("id, auth_user_id, full_name, role, status")
+                .eq("auth_user_id", user.id)
+                .single();
+
+            if (staffError || !staff) {
+                await supabase.auth.signOut();
+                setError("You do not have permission to access this portal.");
+                return;
+            }
+            
+            if (staff.status !== "Active") {
+                await supabase.auth.signOut();
+                setError("Your account is not active. Please contact the administrator.");
+                return;
+            }
+
+            if (staff.role === "Admin") {
+                router.replace("/AdminPage/AdminDashboard");
+                return;
+            }
+
+            if (staff.role === "Security") {
+                router.replace("/SecurityPage/SecurityIncidentRep");
+                return;
+            }
+
+            await supabase.auth.signOut();
+            setError("You do not have permission to access this portal.");
+
+            // router.replace("/AdminPage/AdminDashboard");
         } catch {
             setError("Unable to sign in right now. Please try again.");
         } finally {
@@ -104,7 +145,7 @@ export default function AdminLoginPage() {
                                 className="block text-xs font-medium tracking-widest uppercase"
                                 style={{ color: "#00C4A7", fontFamily: "'DM Sans', sans-serif" }}
                             >
-                                Admin Portal
+                                Staff Portal
                             </span>
                         </div>
                     </div>

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Activity, AlertTriangle, Cpu, RefreshCw, Radio, Signal, TimerReset } from "lucide-react";
-import { Sidebar } from "@/components/sideBar";
+import { Sidebar } from "@/components/sideBarAd";
 
 type FacilityState = "occupied" | "vacant" | "pending";
 type DeviceStatus = "online" | "offline" | "pending";
@@ -138,7 +138,7 @@ export default function AdminFacilityUsagePage() {
                                 ESP32 + PIR Live Feed
                             </span>
                         </div>
-                        <p className="text-sm text-[#64748B]">
+                        <p className="text-xl text-[#64748B]">
                             Track room occupancy using ESP32 motion events and PIR sensor triggers in real time.
                         </p>
                     </div>

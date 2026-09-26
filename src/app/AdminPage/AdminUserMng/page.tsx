@@ -13,7 +13,7 @@ import {
     UserPlus,
     X,
 } from "lucide-react";
-import { Sidebar } from "@/components/sideBar";
+import { Sidebar } from "@/components/sideBarAd";
 import { searchBar as Searchbar } from "@/components/searchBar";
 import { InfoCard } from "@/components/infoCard";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -359,7 +359,7 @@ const AdminUserMngPage = () => {
                 <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
                     <div>
                         <h1 className="text-4xl font-bold text-[#0B1F3A]">User Management</h1>
-                        <p className="text-[#64748B] mt-2">
+                        <p className="text-[#64748B] mt-2 text-xl">
                             Create, update, and manage NVUnity resident and staff accounts.
                         </p>
                     </div>
@@ -568,7 +568,7 @@ const AdminUserMngPage = () => {
                                                 value={formState.email}
                                                 onChange={(event) => setFormState((current) => ({ ...current, email: event.target.value }))}
                                                 placeholder="jane@nvunity.ph"
-                                                className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+                                                className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#00C4A7] focus:bg-white transition-all text-black"
                                             />
                                         </div>
                                         <div>
@@ -578,7 +578,7 @@ const AdminUserMngPage = () => {
                                                 value={formState.phone}
                                                 onChange={(event) => setFormState((current) => ({ ...current, phone: event.target.value }))}
                                                 placeholder="09123456789"
-                                                className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+                                                className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#00C4A7] focus:bg-white transition-all text-black"
                                             />
                                         </div>
                                     </div>
@@ -599,7 +599,7 @@ const AdminUserMngPage = () => {
                                                 value={formState.password}
                                                 onChange={(event) => setFormState((current) => ({ ...current, password: event.target.value }))}
                                                 placeholder={editingUserId ? "Leave blank to keep existing password" : "At least 8 characters"}
-                                                className="w-full px-3 py-1.5 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+                                                className="w-full px-3 py-1.5 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#00C4A7] focus:bg-white transition-all text-black"
                                             />
                                         </div>
                                         <div>
@@ -607,7 +607,7 @@ const AdminUserMngPage = () => {
                                             <select
                                                 value={formState.status}
                                                 onChange={(event) => setFormState((current) => ({ ...current, status: event.target.value as "Active" | "Inactive" }))}
-                                                className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
+                                                className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#00C4A7] focus:bg-white transition-all text-black"
                                             >
                                                 <option value="Active">Active</option>
                                                 <option value="Inactive">Inactive</option>

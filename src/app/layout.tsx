@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import {Plus_Jakarta_Sans, DM_Sans} from "next/font/google";
 import "./globals.css";
+import { StaffSessionWatcher } from "@/components/StaffSessionWatcher";
 
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -29,6 +30,7 @@ export default function RootLayout({
       className={`${plusJakartaSans.variable} ${dmSans.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        <StaffSessionWatcher />
         {children}
       </body>
     </html>

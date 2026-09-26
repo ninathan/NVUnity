@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Shield, Bell, Car, AlertTriangle, Check, RefreshCw } from "lucide-react";
-import { Sidebar } from "@/components/sideBar";
+import { Sidebar } from "@/components/sideBarAd";
 
 export default function SettingsView() {
     // 1. Reactive state for all setting options
