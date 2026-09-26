@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { CalendarClock, Car, Database, Radio, RefreshCw, Search, UserRoundPlus } from "lucide-react";
-import { Sidebar } from "@/components/sideBar";
+import { Sidebar } from "@/components/sideBarAd";
+
+const LOGS_PER_PAGE = 10;
 
 type ResidentType = "Resident" | "Visitor";
 
@@ -58,6 +60,7 @@ export default function VehicleMonitoringPage() {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [searchQuery, setSearchQuery] = useState("");
+    const [logsPage, setLogsPage] = useState(1);
     const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
     const [formState, setFormState] = useState({
         fullName: "",
@@ -121,6 +124,11 @@ export default function VehicleMonitoringPage() {
         });
     }, [logs, searchQuery]);
 
+    const totalLogPages = Math.max(1, Math.ceil(filteredLogs.length / LOGS_PER_PAGE));
+    const currentLogPage = Math.min(logsPage, totalLogPages);
+    const logStartIndex = (currentLogPage - 1) * LOGS_PER_PAGE;
+    const paginatedLogs = filteredLogs.slice(logStartIndex, logStartIndex + LOGS_PER_PAGE);
+
     const matchedCount = filteredLogs.filter((log) => Boolean(log.matched_owner)).length;
     const unmatchedCount = filteredLogs.length - matchedCount;
     const residentMatches = filteredLogs.filter((log) => log.matched_owner?.resident_type === "Resident").length;
@@ -177,7 +185,7 @@ export default function VehicleMonitoringPage() {
                                 Live ANPR
                             </span>
                         </div>
-                        <p className="text-sm text-[#64748B]">Live plate logs matched against resident and visitor registrations.</p>
+                        <p className="text-xl text-[#64748B]">Live plate logs matched against resident and visitor registrations.</p>
                     </div>
 
                     <div className="flex items-center gap-3">
@@ -223,7 +231,10 @@ export default function VehicleMonitoringPage() {
                                 <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#94A3B8]" />
                                 <input
                                     value={searchQuery}
-                                    onChange={(event) => setSearchQuery(event.target.value)}
+                                    onChange={(event) => {
+                                        setSearchQuery(event.target.value);
+                                        setLogsPage(1);
+                                    }}
                                     type="text"
                                     placeholder="Search plate, owner, camera, or status"
                                     className="w-full rounded-xl border border-[#E2E8F0] bg-white py-3 pl-11 pr-4 text-sm text-[#0B1F3A] outline-none transition focus:border-[#00C4A7]"
@@ -256,7 +267,7 @@ export default function VehicleMonitoringPage() {
                                             </td>
                                         </tr>
                                     ) : filteredLogs.length > 0 ? (
-                                        filteredLogs.map((log) => (
+                                        paginatedLogs.map((log) => (
                                             <tr key={log.id} className="transition-colors hover:bg-[#F8FAFC]/80">
                                                 <td className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">
                                                     {log.image_url && !brokenImages[log.id] ? (
@@ -302,6 +313,33 @@ export default function VehicleMonitoringPage() {
                                 </tbody>
                             </table>
                         </div>
+
+                        {!loading && !error && (
+                            <nav aria-label="Plate logs pagination" className="flex flex-wrap items-center justify-between gap-3 text-sm text-[#64748B]">
+                                <p aria-live="polite">
+                                    Showing {filteredLogs.length === 0 ? 0 : logStartIndex + 1}–{Math.min(logStartIndex + LOGS_PER_PAGE, filteredLogs.length)} of {filteredLogs.length} logs
+                                </p>
+                                <div className="flex items-center gap-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => setLogsPage(Math.max(1, currentLogPage - 1))}
+                                        disabled={currentLogPage === 1}
+                                        className="rounded-lg border border-[#E2E8F0] px-3 py-2 font-semibold text-[#0B1F3A] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        Previous
+                                    </button>
+                                    <span>Page {currentLogPage} of {totalLogPages}</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setLogsPage(Math.min(totalLogPages, currentLogPage + 1))}
+                                        disabled={currentLogPage === totalLogPages}
+                                        className="rounded-lg border border-[#E2E8F0] px-3 py-2 font-semibold text-[#0B1F3A] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        Next
+                                    </button>
+                                </div>
+                            </nav>
+                        )}
                     </div>
 
                     <div className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
@@ -318,7 +356,7 @@ export default function VehicleMonitoringPage() {
                                     value={formState.fullName}
                                     onChange={(event) => setFormState((current) => ({ ...current, fullName: event.target.value }))}
                                     type="text"
-                                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#00C4A7]"
+                                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#00C4A7] text-black"
                                     placeholder="Juan Dela Cruz"
                                 />
                             </div>
@@ -329,7 +367,7 @@ export default function VehicleMonitoringPage() {
                                     <select
                                         value={formState.residentType}
                                         onChange={(event) => setFormState((current) => ({ ...current, residentType: event.target.value as ResidentType }))}
-                                        className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#00C4A7]"
+                                        className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#00C4A7] text-black"
                                     >
                                         <option value="Resident">Resident</option>
                                         <option value="Visitor">Visitor</option>
@@ -341,7 +379,7 @@ export default function VehicleMonitoringPage() {
                                         value={formState.unitNumber}
                                         onChange={(event) => setFormState((current) => ({ ...current, unitNumber: event.target.value }))}
                                         type="text"
-                                        className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#00C4A7]"
+                                        className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#00C4A7] text-black"
                                         placeholder="Optional for visitors"
                                     />
                                 </div>
@@ -354,7 +392,7 @@ export default function VehicleMonitoringPage() {
                                     value={formState.plateNumber}
                                     onChange={(event) => setFormState((current) => ({ ...current, plateNumber: event.target.value }))}
                                     type="text"
-                                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm uppercase tracking-wider outline-none transition focus:border-[#00C4A7]"
+                                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm uppercase tracking-wider outline-none transition focus:border-[#00C4A7] text-black"
                                     placeholder="ABC 1234"
                                 />
                             </div>
@@ -365,7 +403,7 @@ export default function VehicleMonitoringPage() {
                                     value={formState.notes}
                                     onChange={(event) => setFormState((current) => ({ ...current, notes: event.target.value }))}
                                     rows={3}
-                                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#00C4A7]"
+                                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#00C4A7] text-black"
                                     placeholder="Optional notes for matching or enforcement"
                                 />
                             </div>

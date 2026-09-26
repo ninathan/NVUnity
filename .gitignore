@@ -42,8 +42,11 @@ yarn-error.log*
 next-env.d.ts
 
 #database
-/supabase/migrations
+/supabase/migrations/*
+!/supabase/migrations/20260924_audit_logs.sql
 supabase/migrations/20260720_restrict_auth_emails.sql
 examples/esp32_occupancy_pir/esp32_occupancy_pir.ino
 examples/esp32_occupancy_pir/test_api_payload.js
 occupancy_detector_agent_goal_plan(1).md
+
+!/supabase/migrations/20260925_cancellation_review.sql

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
+import { getOccupiedTimeSlots, parseTimeToMinutes } from "@/lib/bookingAvailability";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sendNotificationEmailSafely } from "@/lib/notifications/sendNotificationEmail";
 
@@ -72,23 +73,6 @@ function generateTimeSlots(openingTime: string, closingTime: string) {
     }
 
     return slots;
-}
-
-function parseTimeToMinutes(timeValue: string) {
-    const [timePart, period] = timeValue.split(" ");
-    const [hoursValue, minutesValue] = timePart.split(":");
-    let hours = Number(hoursValue);
-    const minutes = Number(minutesValue);
-
-    if (period === "AM") {
-        if (hours === 12) {
-            hours = 0;
-        }
-    } else if (hours !== 12) {
-        hours += 12;
-    }
-
-    return hours * 60 + minutes;
 }
 
 function createReservationCode() {
@@ -193,7 +177,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Please choose a valid start time within the facility hours." }, { status: 400 });
         }
 
-        if (!generateTimeSlots(facilitySchedule.openingTime, facilitySchedule.closingTime).includes(reservationEndTime)) {
+        if (reservationEndTime !== facilitySchedule.closingTime && !generateTimeSlots(facilitySchedule.openingTime, facilitySchedule.closingTime).includes(reservationEndTime)) {
             return NextResponse.json({ error: "Please choose a valid end time within the facility hours." }, { status: 400 });
         }
 
@@ -208,7 +192,7 @@ export async function POST(request: NextRequest) {
         const supabase = createSupabaseAdminClient();
         const { data: existingReservation, error: existingError } = await supabase
             .from("facility_reservations")
-            .select("id, reservation_time, reservation_end_time")
+            .select("id, reservation_time, reservation_end_time, status")
             .eq("facility_name", facilityName)
             .eq("reservation_date", reservationDate)
             .neq("status", "Cancelled")
@@ -221,12 +205,8 @@ export async function POST(request: NextRequest) {
         const requestedStart = parseTimeToMinutes(reservationTime);
         const requestedEnd = parseTimeToMinutes(reservationEndTime);
 
-        const hasConflict = (existingReservation ?? []).some((reservation) => {
-            const existingStart = parseTimeToMinutes(String(reservation.reservation_time));
-            const existingEnd = parseTimeToMinutes(String(reservation.reservation_end_time ?? reservation.reservation_time));
-
-            return requestedStart < existingEnd && requestedEnd > existingStart;
-        });
+        const hasConflict = getOccupiedTimeSlots(existingReservation ?? []).some(range =>
+            requestedStart < range.end && requestedEnd > range.start);
 
         if (hasConflict) {
             return NextResponse.json({ error: "That facility and time range are already reserved for the selected date." }, { status: 409 });

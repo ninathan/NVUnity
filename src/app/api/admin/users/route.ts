@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { requireStaff } from "@/lib/auth/staff";
 import { sendNotificationEmailSafely } from "@/lib/notifications/sendNotificationEmail";
 
 const NVUNITY_EMAIL_PATTERN = /^[^@\s]+@nvunity\.[^@\s]+$/i;
@@ -57,7 +57,9 @@ function formatAdminUser(row: Record<string, unknown>): AdminUserRecord {
 
 export async function GET() {
     try {
-        const supabase = createSupabaseAdminClient();
+        const staff = await requireStaff();
+        if (staff.response) return staff.response;
+        const supabase = staff.supabase;
         const { data, error } = await supabase
             .from("admin_users")
             .select("id, auth_user_id, full_name, unit, email, phone, role, status, created_at")
@@ -97,7 +99,9 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Password must be at least 8 characters." }, { status: 400 });
         }
 
-        const supabase = createSupabaseAdminClient();
+        const staff = await requireStaff();
+        if (staff.response) return staff.response;
+        const supabase = staff.supabase;
         const { data: authData, error: authError } = await supabase.auth.admin.createUser({
             email,
             password,
@@ -197,7 +201,9 @@ export async function PATCH(request: NextRequest) {
             return NextResponse.json({ error: "User id is required." }, { status: 400 });
         }
 
-        const supabase = createSupabaseAdminClient();
+        const staff = await requireStaff();
+        if (staff.response) return staff.response;
+        const supabase = staff.supabase;
         const { data: existingUser, error: fetchError } = await supabase
             .from("admin_users")
             .select("id, auth_user_id, email, role")
@@ -273,7 +279,9 @@ export async function DELETE(request: NextRequest) {
             return NextResponse.json({ error: "User id is required." }, { status: 400 });
         }
 
-        const supabase = createSupabaseAdminClient();
+        const staff = await requireStaff();
+        if (staff.response) return staff.response;
+        const supabase = staff.supabase;
         const { data: existingUser, error: fetchError } = await supabase
             .from("admin_users")
             .select("id, auth_user_id")

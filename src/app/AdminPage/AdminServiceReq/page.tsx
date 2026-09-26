@@ -1,10 +1,12 @@
 "use client";
 
+import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
+
 import React from 'react'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, Funnel, Download } from 'lucide-react'
-import { Sidebar } from '@/components/sideBar';
+import { Sidebar } from '@/components/sideBarAd';
 import { searchBar as Searchbar } from '@/components/searchBar';
 
 interface ServiceRequest {
@@ -12,7 +14,7 @@ interface ServiceRequest {
     request_code?: string;
     request_type?: string;
     resident_name?: string;
-    status: "In-Progress" | "Pending" | "Completed" | "Approved";
+    status: "In-Progress" | "Pending" | "Completed" | "Approved" | "Cancelled";
     unit_number?: string;
     priority?: "Low" | "Medium" | "High";
     created_at?: string;
@@ -28,6 +30,7 @@ const statusFilters = [
     { label: "In-Progress", value: "In-Progress" },
     { label: "Completed", value: "Completed" },
     { label: "Approved", value: "Approved" },
+    { label: "Cancelled", value: "Cancelled" },
 ];
 
 const priorityStyles = {
@@ -65,6 +68,7 @@ const normalizeStatus = (status?: string | null) => {
     if (normalized === 'pending' || normalized === 'received') return 'Pending';
     if (normalized === 'completed') return 'Completed';
     if (normalized === 'approved') return 'Approved';
+    if (normalized === 'cancelled' || normalized === 'canceled') return 'Cancelled';
 
     return value;
 };
@@ -180,6 +184,7 @@ const page = () => {
         if (!s) return '';
         return s.split('-').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
     }
+    
 
 
     const getStatusStyle = (status: string) => {
@@ -190,6 +195,8 @@ const page = () => {
                 return { bg: "#DBEAFE", text: "#1D4ED8", border: "#3B82F6" }; // blue
             case "Completed":
                 return { bg: "#DCFCE7", text: "#15803D", border: "#22C55E" }; // green
+            case "Cancelled":
+                return { bg: "#FEE2E2", text: "#B91C1C", border: "#FCA5A5" };
             case "Approved":
                 return { bg: "#F3E8FF", text: "#7E22CE", border: "#A855F7" }; // purple
             default:
@@ -261,6 +268,12 @@ const page = () => {
                         </div>
                     </div>
                 )}
+
+                <CancellationRequestsPanel type="request" onReviewed={request => {
+                    if (request.status !== "Approved") return;
+                    setRequests(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled" } : item));
+                    setSelectedRequest(current => current?.id === request.target_id ? { ...current, status: "Cancelled" } : current);
+                }} />
 
                 <section className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -353,6 +366,7 @@ const page = () => {
                                                                 <option value="In-Progress">In-Progress</option>
                                                                 <option value="Completed">Completed</option>
                                                                 <option value="Approved">Approved</option>
+                                                                <option value="Cancelled">Cancelled</option>
                                                             </select>
                                                         </div>
                                                     </td>

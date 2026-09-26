@@ -1,8 +1,10 @@
 "use client";
 
+import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
+
 import { useEffect, useMemo, useState } from "react";
 import { Funnel, RefreshCw, Search } from "lucide-react";
-import { Sidebar } from "@/components/sideBar";
+import { Sidebar } from "@/components/sideBarAd";
 import { InfoCard } from "@/components/infoCard";
 
 type ReservationType = "Resident" | "Visitor";
@@ -253,7 +255,7 @@ export default function AdminBookingPage() {
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div>
                         <h1 className="text-4xl font-bold text-[#0B1F3A]">Facility Bookings</h1>
-                        <p className="mt-2 text-sm text-slate-500">Live reservations from the kiosk and validation flow.</p>
+                        <p className="mt-2 text-xl text-slate-500">Live reservations from the kiosk and validation flow.</p>
                     </div>
 
                     <button
@@ -311,6 +313,12 @@ export default function AdminBookingPage() {
                     />
                 </div>
                 
+
+                <CancellationRequestsPanel type="booking" onReviewed={request => {
+                    if (request.status !== "Approved") return;
+                    setReservations(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled" } : item));
+                    setSelectedReservation(current => current?.id === request.target_id ? { ...current, status: "Cancelled" } : current);
+                }} />
 
                 <section className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
                     {/* top */}

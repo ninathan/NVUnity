@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { requireStaff } from "@/lib/auth/staff";
 
 type ReservationStatus = "Pending" | "Confirmed" | "Cancelled";
 const VALID_STATUSES: ReservationStatus[] = ["Pending", "Confirmed", "Cancelled"];
@@ -23,7 +23,9 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid status value." }, { status: 400 });
     }
 
-    const supabase = createSupabaseAdminClient();
+    const staff = await requireStaff();
+    if (staff.response) return staff.response;
+    const supabase = staff.supabase;
 
     const { data, error } = await supabase
       .from("facility_reservations")

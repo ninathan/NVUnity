@@ -1,8 +1,10 @@
 "use client";
 
+import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
+
 import { useEffect, useMemo, useState } from "react";
 import { Search, Funnel, Download, MapPinned, X, LocateFixed, ClipboardList, AlertTriangle, RefreshCw } from "lucide-react";
-import { Sidebar } from "@/components/sideBar";
+import { Sidebar } from "@/components/sideBarAd";
 import { searchBar as Searchbar } from "@/components/searchBar";
 
 type IncidentStatus = "Received" | "In Progress" | "Completed" | "Cancelled";
@@ -247,7 +249,7 @@ export default function Page() {
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div className="space-y-1">
                         <h1 className="text-4xl font-bold text-[#0B1F3A]">Incident Reports</h1>
-                        <p className="text-sm text-[#64748B]">Synced from Supabase. Update status, inspect details, and review the mobile-app coordinates used for geofencing.</p>
+                        <p className="text-xl text-[#64748B]">Synced from Supabase. Update status, inspect details, and review the mobile-app coordinates used for geofencing.</p>
                     </div>
 
                     <div className="flex gap-4">
@@ -272,6 +274,13 @@ export default function Page() {
                     <MetricCard label="In Progress" value={totals.active} />
                     <MetricCard label="Completed" value={totals.resolved} />
                 </div>
+
+                <CancellationRequestsPanel type="incident" onReviewed={request => {
+                    if (request.status !== "Approved") return;
+                    setIncidents(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled" } : item));
+                    setSelectedIncident(current => current?.id === request.target_id ? { ...current, status: "Cancelled" } : current);
+                    setMapIncident(current => current?.id === request.target_id ? { ...current, status: "Cancelled" } : current);
+                }} />
 
                 <section className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
                     {/* top */}

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireStaff } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 type IncidentStatus = "Received" | "In Progress" | "Completed" | "Cancelled";
@@ -14,6 +15,7 @@ type IncidentRow = {
     photos: unknown;
     status: IncidentStatus;
     created_by: string | null;
+    is_anonymous: boolean;
     created_at: string;
 };
 
@@ -60,8 +62,9 @@ function formatIncident(row: IncidentRow, reporterLabel: string) {
         description: row.description,
         photos: extractPhotos(row.photos),
         status: row.status,
-        created_by: row.created_by,
-        reporter_label: reporterLabel,
+        created_by: row.is_anonymous ? null : row.created_by,
+        is_anonymous: row.is_anonymous,
+        reporter_label: row.is_anonymous ? "Anonymous resident" : reporterLabel,
         created_at: row.created_at,
     };
 }
@@ -70,7 +73,7 @@ async function loadIncidentById(id: string) {
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
         .from("incident_reports")
-        .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, created_at")
+        .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, is_anonymous, created_at")
         .eq("id", id)
         .single();
 
@@ -79,12 +82,14 @@ async function loadIncidentById(id: string) {
     }
 
     const row = data as IncidentRow;
-    const reporterLabel = await resolveReporterLabel(supabase, row.created_by);
+    const reporterLabel = row.is_anonymous ? "Anonymous resident" : await resolveReporterLabel(supabase, row.created_by);
     return { incident: formatIncident(row, reporterLabel) };
 }
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
     try {
+        const access = await requireStaff(["Admin", "Security"]);
+        if (access.response) return access.response;
         const params = await context.params;
         const id = params?.id;
 
@@ -118,12 +123,14 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             return NextResponse.json({ error: "Status is required." }, { status: 400 });
         }
 
-        const supabase = createSupabaseAdminClient();
+        const staff = await requireStaff(["Admin", "Security"]);
+        if (staff.response) return staff.response;
+        const supabase = staff.supabase;
         const { data, error } = await supabase
             .from("incident_reports")
             .update({ status: body.status })
             .eq("id", id)
-            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, created_at")
+            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, is_anonymous, created_at")
             .single();
 
         if (error || !data) {
@@ -131,7 +138,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         }
 
         const row = data as IncidentRow;
-        const reporterLabel = await resolveReporterLabel(supabase, row.created_by);
+        const reporterLabel = row.is_anonymous ? "Anonymous resident" : await resolveReporterLabel(supabase, row.created_by);
         return NextResponse.json({ incident: formatIncident(row, reporterLabel) });
     } catch (error) {
         const message = error instanceof Error ? error.message : "Unable to update incident report.";

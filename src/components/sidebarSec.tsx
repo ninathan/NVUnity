@@ -1,8 +1,11 @@
 "use client";
 
+import { LogoutButton } from "@/components/LogoutButton";
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import Image from "next/image"
+import { useEffect, useState } from "react";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
     LayoutGrid,
     FileText,
@@ -23,22 +26,57 @@ interface NavItem {
     icon: React.ComponentType<{ className?: string }>
 }
 
+interface UserProfile {
+    full_name: string;
+    email: string;
+    role: string;
+}
+
 const navItems: NavItem[] = [
-    { label: "Dashboard", href: "/AdminPage/AdminDashboard", icon: LayoutGrid },
-    { label: "Service Requests", href: "/AdminPage/AdminServiceReq", icon: FileText },
-    { label: "Incident Reports", href: "/AdminPage/AdminIncidentRep", icon: AlertTriangle },
-    { label: "Facility Bookings", href: "/AdminPage/AdminBooking", icon: Calendar },
-    { label: "Facility Usage", href: "/AdminPage/AdminFacilityUsage", icon: Activity },
+    { label: "Dashboard", href: "/SecurityPage/SecurityDashboard", icon: LayoutGrid },
+    { label: "Incident Reports", href: "/SecurityPage/IncidentReport", icon: AlertTriangle },
+    { label: "Facility Usage", href: "/SecurityPage/SecurityFacilities", icon: Activity },
     { label: "Vehicle Monitoring", href: "/AdminPage/AdminVehicle", icon: Car },
     { label: "User Management", href: "/AdminPage/AdminUserMng", icon: Users },
-    { label: "Reports & Analytics", href: "/AdminPage/AdminAnalytics", icon: BarChart3 },
-    { label: "Announcements", href: "/AdminPage/AdminAnnounce", icon: Megaphone },
     { label: "Settings", href: "/AdminPage/AdminSettings", icon: Settings },
     { label: "Logout", href: "/AdminPage/AdminLogin", icon: Shield },
 ];
 
+
 export const Sidebar = () => {
     const pathname = usePathname();
+
+    const [supabase] = useState(() => createSupabaseBrowserClient());
+    const [staff, setStaff] = useState<UserProfile | null>(null);
+
+    useEffect(() => {
+        const loadStaff = async () => {
+            if(!supabase) return;
+
+                const { data: { user }, 
+            } = await supabase.auth.getUser();
+
+            if (!user) {
+                setStaff(null);
+                return;
+            }
+
+            const {data, error} = await supabase
+                .from("admin_users")
+                .select("full_name, email, role")
+                .eq("auth_user_id", user.id)
+                .single();
+
+            if (error) {
+                console.error("Error fetching staff data:", error);
+                return;
+            }
+
+            setStaff(data);
+        }
+        loadStaff();
+    },[supabase]
+);
 
     return (
         <aside
@@ -67,7 +105,7 @@ export const Sidebar = () => {
                             className="block text-xs font-medium tracking-wide opacity-60"
                             style={{ color: "#F7F9FC", fontFamily: "'DM Sans', sans-serif" }}
                         >
-                            Admin Portal
+                            Security Portal
                         </span>
                     </div>
                 </div>
@@ -75,6 +113,7 @@ export const Sidebar = () => {
                 {/* Navigation Link List */}
                 <nav className="space-y-1">
                     {navItems.map((item) => {
+                        if (item.label === "Logout") return <LogoutButton key="logout" />;
                         const Icon = item.icon;
                         const isActive = pathname === item.href;
 
@@ -109,7 +148,7 @@ export const Sidebar = () => {
                     className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0"
                     style={{ background: "#00C4A7", color: "#0B1F3A" }}
                 >
-                    A
+                    {staff ? staff.full_name.charAt(0).toUpperCase() : "A"}
                 </div>
 
                 <div className="overflow-hidden">
@@ -117,13 +156,13 @@ export const Sidebar = () => {
                         className="block text-sm font-semibold truncate"
                         style={{ color: "#F7F9FC", fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                     >
-                        Admin User
+                        {staff?.full_name ?? "Loadding.."}
                     </span>
                     <span
                         className="block text-xs truncate opacity-50"
                         style={{ color: "#F7F9FC", fontFamily: "'DM Sans', sans-serif" }}
                     >
-                        admin@nvunity.com
+                        {staff?.email ?? "Loading..."}
                     </span>
                 </div>
             </div>
