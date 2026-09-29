@@ -28,6 +28,7 @@ export async function proxy(request: NextRequest) {
     const isAdmin = pathname === "/AdminPage" || pathname.startsWith("/AdminPage/");
     const isSecurity = pathname === "/SecurityPage" || pathname.startsWith("/SecurityPage/");
     const isAdminApi = pathname === "/api/admin" || pathname.startsWith("/api/admin/");
+    const isCancellationApi = pathname === "/api/admin/cancellation-requests" || pathname.startsWith("/api/admin/cancellation-requests/");
     if (pathname === LOGIN || pathname === LOGIN + "/" || (!isAdmin && !isSecurity && !isAdminApi)) {
         return response;
     }
@@ -70,8 +71,8 @@ export async function proxy(request: NextRequest) {
         if (staff.role !== "Admin" && staff.role !== "Security") return denied(403);
 
         const expectedRole = isSecurity ? "Security" : "Admin";
-        if (staff.role !== expectedRole) {
-            return denied(403, staff.role === "Admin" ? "/AdminPage/AdminDashboard" : "/SecurityPage/SecurityIncidentRep");
+        if (!isCancellationApi && staff.role !== expectedRole) {
+            return denied(403, staff.role === "Admin" ? "/AdminPage/AdminDashboard" : "/SecurityPage/SecurityDashboard");
         }
         return finish(response);
     } catch (error) {

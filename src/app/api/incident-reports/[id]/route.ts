@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { parseCancellationReason } from "@/lib/cancellationReason";
 
 type IncidentStatus = "Received" | "In Progress" | "Completed" | "Cancelled";
 
@@ -14,6 +15,7 @@ type IncidentRow = {
     description: string;
     photos: unknown;
     status: IncidentStatus;
+    cancellation_reason: string | null;
     created_by: string | null;
     is_anonymous: boolean;
     created_at: string;
@@ -62,6 +64,7 @@ function formatIncident(row: IncidentRow, reporterLabel: string) {
         description: row.description,
         photos: extractPhotos(row.photos),
         status: row.status,
+        cancellation_reason: row.cancellation_reason,
         created_by: row.is_anonymous ? null : row.created_by,
         is_anonymous: row.is_anonymous,
         reporter_label: row.is_anonymous ? "Anonymous resident" : reporterLabel,
@@ -73,7 +76,7 @@ async function loadIncidentById(id: string) {
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
         .from("incident_reports")
-        .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, is_anonymous, created_at")
+        .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at")
         .eq("id", id)
         .single();
 
@@ -118,9 +121,18 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             return NextResponse.json({ error: "Incident id is required." }, { status: 400 });
         }
 
-        const body = (await request.json()) as { status?: IncidentStatus };
-        if (!body.status) {
+        const body = (await request.json()) as { status?: IncidentStatus; cancellation_reason?: unknown };
+        if (!body.status || !(["Received", "In Progress", "Completed", "Cancelled"] as string[]).includes(body.status)) {
             return NextResponse.json({ error: "Status is required." }, { status: 400 });
+        }
+        if (body.status === "Completed") {
+            return NextResponse.json({ error: "Complete the incident report form before resolving this incident." }, { status: 400 });
+        }
+
+        let cancellationReason: string | null = null;
+        if (body.status === "Cancelled") {
+            try { cancellationReason = parseCancellationReason(body.cancellation_reason); }
+            catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400 }); }
         }
 
         const staff = await requireStaff(["Admin", "Security"]);
@@ -128,9 +140,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         const supabase = staff.supabase;
         const { data, error } = await supabase
             .from("incident_reports")
-            .update({ status: body.status })
+            .update(body.status === "Cancelled" ? { status: body.status, cancellation_reason: cancellationReason } : { status: body.status })
             .eq("id", id)
-            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, is_anonymous, created_at")
+            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at")
             .single();
 
         if (error || !data) {

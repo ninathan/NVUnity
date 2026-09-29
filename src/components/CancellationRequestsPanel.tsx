@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { CancellationDecision, CancellationRequest, CancellationType } from "@/lib/cancellation";
 
-export default function CancellationRequestsPanel({ type, onReviewed }: {
+export default function CancellationRequestsPanel({ type, onReviewed, targetId }: {
     type: CancellationType;
     onReviewed: (request: CancellationRequest) => void;
+    targetId?: string;
 }) {
     const [requests, setRequests] = useState<CancellationRequest[]>([]);
     const [status, setStatus] = useState("Pending");
@@ -35,7 +36,7 @@ export default function CancellationRequestsPanel({ type, onReviewed }: {
     const load = useCallback(async () => {
         const current = ++sequence.current.value;
         try {
-            const response = await fetch(`/api/admin/cancellation-requests?type=${type}&status=${status}&page=${page}`, { cache: "no-store" });
+            const response = await fetch(`/api/admin/cancellation-requests?type=${type}&status=${status}&page=${page}${targetId ? `&target_id=${encodeURIComponent(targetId)}` : ""}`, { cache: "no-store" });
             const payload = await response.json();
             if (!response.ok) throw new Error(payload.error || "Unable to load cancellation requests.");
             if (current !== sequence.current.value) return;
@@ -49,7 +50,7 @@ export default function CancellationRequestsPanel({ type, onReviewed }: {
         } finally {
             if (current === sequence.current.value) setLoading(false);
         }
-    }, [type, status, page]);
+    }, [type, status, page, targetId]);
 
     useEffect(() => {
         const requestSequence = sequence.current;
@@ -61,8 +62,8 @@ export default function CancellationRequestsPanel({ type, onReviewed }: {
     async function submitReview() {
         if (!review || busy.current) return;
         const selected = review;
-        if (selected.decision === "Rejected" && !note.trim()) {
-            setError("Explain why the cancellation was rejected.");
+        if (!note.trim()) {
+            setError(selected.decision === "Approved" ? "Enter feedback for the resident before approving." : "Explain why the cancellation was rejected.");
             return;
         }
         busy.current = true;
@@ -94,7 +95,7 @@ export default function CancellationRequestsPanel({ type, onReviewed }: {
         <section aria-label="Cancellation requests" className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h2 className="text-xl font-bold text-[#0B1F3A]">Cancellation requests</h2>
+                    <h2 className="text-xl font-bold text-[#0B1F3A]">{targetId ? "Cancellation request for this record" : "Cancellation requests"}</h2>
                     <p className="mt-1 text-sm text-[#64748B]">Review residents&apos; reasons before cancelling a record.</p>
                 </div>
                 <button type="button" disabled={loading || saving} onClick={() => { setLoading(true); void load(); }} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50 border-[#E2E8F0] text-[#64748B] hover:bg-[#F9FAFB]">
@@ -118,7 +119,7 @@ export default function CancellationRequestsPanel({ type, onReviewed }: {
                     <h3 className="font-semibold text-[#0B1F3A]">{review.decision === "Approved" ? "Approve" : "Reject"} cancellation for {review.request.target_code}?</h3>
                     <p className="text-sm text-slate-600">{review.decision === "Approved" ? "This will mark the original record as Cancelled." : "The original record will keep its current status."}</p>
                     <label className="block text-sm font-mediu text-black">
-                        Review note {review.decision === "Rejected" ? "(required)" : "(optional)"}
+                        {review.decision === "Approved" ? "Admin feedback shown to resident (required)" : "Rejection reason (required)"}
                         <textarea value={note} onChange={event => setNote(event.target.value)} maxLength={500} rows={3} disabled={saving} className="mt-2 block w-full rounded-lg border border-slate-300 bg-white p-3" />
                     </label>
                     <div className="flex gap-2">

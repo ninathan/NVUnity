@@ -14,6 +14,7 @@ type IncidentRow = {
     description: string;
     photos: unknown;
     status: IncidentStatus;
+    cancellation_reason: string | null;
     created_by: string | null;
     is_anonymous: boolean;
     created_at: string;
@@ -62,6 +63,7 @@ function formatIncident(row: IncidentRow, reporterLabel: string) {
         description: row.description,
         photos: extractPhotos(row.photos),
         status: row.status,
+        cancellation_reason: row.cancellation_reason,
         created_by: row.is_anonymous ? null : row.created_by,
         is_anonymous: row.is_anonymous,
         reporter_label: row.is_anonymous ? "Anonymous resident" : reporterLabel,
@@ -76,7 +78,7 @@ export async function GET() {
         const supabase = access.supabase;
         const { data, error } = await supabase
             .from("incident_reports")
-            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, is_anonymous, created_at")
+            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at")
             .order("created_at", { ascending: false });
 
         if (error) {

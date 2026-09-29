@@ -8,14 +8,9 @@ import { useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
     LayoutGrid,
-    FileText,
     AlertTriangle,
-    Calendar,
     Activity,
     Car,
-    Users,
-    BarChart3,
-    Megaphone,
     Settings,
     Shield,
 } from "lucide-react";
@@ -34,11 +29,10 @@ interface UserProfile {
 
 const navItems: NavItem[] = [
     { label: "Dashboard", href: "/SecurityPage/SecurityDashboard", icon: LayoutGrid },
-    { label: "Incident Reports", href: "/SecurityPage/IncidentReport", icon: AlertTriangle },
+    { label: "Incident Reports", href: "/SecurityPage/SecurityIncidentRep", icon: AlertTriangle },
     { label: "Facility Usage", href: "/SecurityPage/SecurityFacilities", icon: Activity },
-    { label: "Vehicle Monitoring", href: "/AdminPage/AdminVehicle", icon: Car },
-    { label: "User Management", href: "/AdminPage/AdminUserMng", icon: Users },
-    { label: "Settings", href: "/AdminPage/AdminSettings", icon: Settings },
+    { label: "Vehicle Monitoring", href: "/SecurityPage/SecurityVehicleMonitoring", icon: Car },
+    { label: "Settings", href: "/SecurityPage/SecuritySettings", icon: Settings },
     { label: "Logout", href: "/AdminPage/AdminLogin", icon: Shield },
 ];
 

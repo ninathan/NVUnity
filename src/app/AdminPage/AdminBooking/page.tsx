@@ -1,6 +1,7 @@
 "use client";
 
 import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
+import CancellationReasonModal from "@/components/CancellationReasonModal";
 
 import { useEffect, useMemo, useState } from "react";
 import { Funnel, RefreshCw, Search } from "lucide-react";
@@ -26,6 +27,7 @@ type ReservationRecord = {
     total_price: number;
     purpose: string;
     status: ReservationStatus;
+    cancellation_reason: string | null;
     qr_payload: string;
     created_at: string;
     payment_method: string | null;
@@ -67,19 +69,22 @@ export default function AdminBookingPage() {
     const [proofLoading, setProofLoading] = useState(false);
     const [proofError, setProofError] = useState("");
     const [currentPage, setCurrentPage] = useState(1);
+    const [pendingCancellation, setPendingCancellation] = useState<ReservationRecord | null>(null);
+    const [cancellationError, setCancellationError] = useState("");
 
     const statusOptions: ReservationStatus[] = ["Pending", "Confirmed", "Cancelled"];
     const pageSize = 10;
 
     const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-    const updateReservationStatus = async (reservationCode: string, status: ReservationStatus) => {
+    const updateReservationStatus = async (reservationCode: string, status: ReservationStatus, reason?: string) => {
         setUpdatingId(reservationCode);
+        setCancellationError("");
         try {
             const response = await fetch(`/api/reservations/${reservationCode}/status`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status }),
+                body: JSON.stringify({ status, cancellation_reason: reason }),
             });
 
             const payload = await response.json();
@@ -90,13 +95,16 @@ export default function AdminBookingPage() {
             setReservations((prev) =>
                 prev.map((r) =>
                     r.reservation_code === reservationCode
-                        ? { ...r, status: payload.reservation.status as ReservationStatus }
+                        ? { ...r, status: payload.reservation.status as ReservationStatus, cancellation_reason: payload.reservation.cancellation_reason }
                         : r
                 ),
             );
+            setSelectedReservation(current => current?.reservation_code === reservationCode ? { ...current, status: payload.reservation.status, cancellation_reason: payload.reservation.cancellation_reason } : current);
+            setPendingCancellation(null);
         } catch (err) {
             const message = err instanceof Error ? err.message : "Unable to update status.";
             setError(message);
+            setCancellationError(message);
         } finally {
             setUpdatingId(null);
         }
@@ -316,8 +324,8 @@ export default function AdminBookingPage() {
 
                 <CancellationRequestsPanel type="booking" onReviewed={request => {
                     if (request.status !== "Approved") return;
-                    setReservations(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled" } : item));
-                    setSelectedReservation(current => current?.id === request.target_id ? { ...current, status: "Cancelled" } : current);
+                    setReservations(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : item));
+                    setSelectedReservation(current => current?.id === request.target_id ? { ...current, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : current);
                 }} />
 
                 <section className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
@@ -404,10 +412,13 @@ export default function AdminBookingPage() {
                                             <td className="px-6 py-4 text-sm font-medium text-[#64748B]" onClick={(event) => event.stopPropagation()}>
                                                 <select
                                                     value={reservation.status}
-                                                    disabled={updatingId === reservation.id}
-                                                    onChange={(e) =>
-                                                        void updateReservationStatus(reservation.reservation_code, e.target.value as ReservationStatus)
-                                                    }
+                                                    disabled={updatingId === reservation.reservation_code}
+                                                    onChange={(e) => {
+                                                        const nextStatus = e.target.value as ReservationStatus;
+                                                        if (nextStatus === reservation.status) return;
+                                                        if (nextStatus === "Cancelled") { setPendingCancellation(reservation); setCancellationError(""); return; }
+                                                        void updateReservationStatus(reservation.reservation_code, nextStatus);
+                                                    }}
                                                     className={`rounded-full border px-3 py-1 text-xs font-bold outline-none ${reservation.status === "Confirmed"
                                                         ? "border-emerald-200 bg-emerald-100 text-emerald-700"
                                                         : reservation.status === "Pending"
@@ -474,7 +485,7 @@ export default function AdminBookingPage() {
             {/* Details modal */}
             {selectedReservation && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-                    <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-2xl">
+                    <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[2rem] border border-slate-200 bg-white p-6 shadow-2xl">
                         <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
                             <div>
                                 <p className="text-xs font-bold uppercase tracking-[0.2em] text-slate-500">Reservation Details</p>
@@ -502,7 +513,15 @@ export default function AdminBookingPage() {
                             <div className="rounded-2xl bg-slate-50 p-4 sm:col-span-2"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Contact</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.email}{selectedReservation.phone ? ` • ${selectedReservation.phone}` : ""}</span></div>
                         </div>
 
+                        {/* Cancellation Information */}
+                        {selectedReservation.status === "Cancelled" && selectedReservation.cancellation_reason && <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>Cancellation reason:</strong> {selectedReservation.cancellation_reason}</div>}
+                        <div className="mt-5"><CancellationRequestsPanel type="booking" targetId={selectedReservation.id} onReviewed={request => {
+                            if (request.status !== "Approved") return;
+                            setReservations(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : item));
+                            setSelectedReservation(current => current?.id === request.target_id ? { ...current, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : current);
+                        }} /></div>
                         <div className="mt-6 flex flex-wrap gap-3">
+                            {selectedReservation.status !== "Cancelled" && <button type="button" onClick={() => { setPendingCancellation(selectedReservation); setCancellationError(""); }} disabled={updatingId === selectedReservation.reservation_code} className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 font-semibold text-red-700 disabled:opacity-50">Cancel booking</button>}
                             <button
                                 type="button"
                                 onClick={() => void openProofOfPayment(selectedReservation)}
@@ -528,6 +547,7 @@ export default function AdminBookingPage() {
                     </div>
                 </div>
             )}
+            {pendingCancellation && <CancellationReasonModal reference={pendingCancellation.reservation_code} saving={updatingId === pendingCancellation.reservation_code} error={cancellationError} onClose={() => setPendingCancellation(null)} onConfirm={reason => void updateReservationStatus(pendingCancellation.reservation_code, "Cancelled", reason)} />}
         </div>
     );
 }

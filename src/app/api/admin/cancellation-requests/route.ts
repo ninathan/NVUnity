@@ -4,19 +4,26 @@ import { isCancellationType } from "@/lib/cancellation";
 
 export async function GET(request: Request) {
     try {
-        const access = await requireStaff();
+        const access = await requireStaff(["Admin", "Security"]);
         if (access.response) return access.response;
         const params = new URL(request.url).searchParams;
         const type = params.get("type");
         const status = params.get("status") || "Pending";
         const page = Number(params.get("page") || "1");
+        const targetId = params.get("target_id");
         if (!isCancellationType(type) || !["Pending", "Approved", "Rejected"].includes(status)
-            || !Number.isSafeInteger(page) || page < 1 || page > 100000) {
+            || !Number.isSafeInteger(page) || page < 1 || page > 100000
+            || (targetId !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId))) {
             return NextResponse.json({ error: "Invalid cancellation filters." }, { status: 400 });
         }
-        const { data, error, count } = await access.supabase.from("cancellation_requests")
+        if (access.actor.role === "Security" && type !== "incident") {
+            return NextResponse.json({ error: "Security can review incident cancellations only." }, { status: 403 });
+        }
+        let query = access.supabase.from("cancellation_requests")
             .select("id,target_type,target_id,target_code,requested_by,reason,status,requested_at,reviewed_at,review_note", { count: "exact" })
-            .eq("target_type", type).eq("status", status)
+            .eq("target_type", type).eq("status", status);
+        if (targetId) query = query.eq("target_id", targetId);
+        const { data, error, count } = await query
             .order("requested_at", { ascending: false }).order("id", { ascending: false })
             .range((page - 1) * 10, page * 10 - 1);
         if (error) throw error;

@@ -44,6 +44,7 @@ next-env.d.ts
 #database
 /supabase/migrations/*
 !/supabase/migrations/20260924_audit_logs.sql
+!/supabase/migrations/20260928_admin_cancellation_reasons.sql
 supabase/migrations/20260720_restrict_auth_emails.sql
 examples/esp32_occupancy_pir/esp32_occupancy_pir.ino
 examples/esp32_occupancy_pir/test_api_payload.js

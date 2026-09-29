@@ -1,6 +1,8 @@
 "use client";
 
 import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
+import CancellationReasonModal from "@/components/CancellationReasonModal";
+import IncidentResolutionModal from "@/components/IncidentResolutionModal";
 
 import { useEffect, useMemo, useState } from "react";
 import { Search, Funnel, Download, MapPinned, X, LocateFixed, ClipboardList, AlertTriangle, RefreshCw } from "lucide-react";
@@ -19,7 +21,9 @@ interface IncidentReport {
     description: string;
     photos: string[];
     status: IncidentStatus;
+    cancellation_reason: string | null;
     created_by: string | null;
+    is_anonymous?: boolean;
     reporter_label: string;
     created_at: string;
 }
@@ -39,7 +43,7 @@ const statusFilters = [
     { label: "All", value: "" },
     { label: "Received", value: "Received" },
     { label: "In Progress", value: "In Progress" },
-    { label: "Completed", value: "Completed" },
+    { label: "Resolved", value: "Completed" },
     { label: "Cancelled", value: "Cancelled" },
 ]
 
@@ -133,6 +137,9 @@ export default function Page() {
     const [error, setError] = useState("");
     const [statusFilter, setStatusFilter] = useState<string>("");
     const [currentPage, setCurrentPage] = useState(1);
+    const [pendingCancellation, setPendingCancellation] = useState<IncidentReport | null>(null);
+    const [cancellationError, setCancellationError] = useState("");
+    const [resolutionIncident, setResolutionIncident] = useState<IncidentReport | null>(null);
 
     const loadIncidents = async () => {
         setLoading(true);
@@ -205,12 +212,24 @@ export default function Page() {
         setCurrentPage(safeCurrentPage);
     }
 
-    const updateStatus = async (incidentId: string, nextStatus: IncidentStatus) => {
+    const updateStatus = async (incidentId: string, nextStatus: IncidentStatus, reason?: string) => {
+        if (nextStatus === "Completed") {
+            const incident = incidents.find(item => item.id === incidentId);
+            if (incident) setResolutionIncident(incident);
+            return;
+        }
+        if (nextStatus === "Cancelled" && !reason) {
+            const incident = incidents.find(item => item.id === incidentId);
+            if (incident && incident.status !== "Cancelled") { setPendingCancellation(incident); setCancellationError(""); }
+            return;
+        }
         const previous = incidents;
         const optimistic = incidents.map((incident) => incident.id === incidentId ? { ...incident, status: nextStatus } : incident);
-        setIncidents(optimistic);
-        setSelectedIncident((current) => (current?.id === incidentId ? { ...current, status: nextStatus } : current));
-        setMapIncident((current) => (current?.id === incidentId ? { ...current, status: nextStatus } : current));
+        if (nextStatus !== "Cancelled") {
+            setIncidents(optimistic);
+            setSelectedIncident((current) => (current?.id === incidentId ? { ...current, status: nextStatus } : current));
+            setMapIncident((current) => (current?.id === incidentId ? { ...current, status: nextStatus } : current));
+        }
         setSavingId(incidentId);
         setError("");
 
@@ -218,7 +237,7 @@ export default function Page() {
             const response = await fetch(`/api/incident-reports/${incidentId}`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status: nextStatus }),
+                body: JSON.stringify({ status: nextStatus, cancellation_reason: reason }),
             });
 
             const payload = await response.json();
@@ -232,10 +251,13 @@ export default function Page() {
                 setSelectedIncident((current) => (current?.id === incidentId ? payload.incident : current));
                 setMapIncident((current) => (current?.id === incidentId ? payload.incident : current));
             }
+            setPendingCancellation(null);
+            setCancellationError("");
         } catch (updateError) {
             setIncidents(previous);
             const message = updateError instanceof Error ? updateError.message : "Unable to update incident status.";
             setError(message);
+            if (nextStatus === "Cancelled") setCancellationError(message);
         } finally {
             setSavingId(null);
         }
@@ -277,9 +299,9 @@ export default function Page() {
 
                 <CancellationRequestsPanel type="incident" onReviewed={request => {
                     if (request.status !== "Approved") return;
-                    setIncidents(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled" } : item));
-                    setSelectedIncident(current => current?.id === request.target_id ? { ...current, status: "Cancelled" } : current);
-                    setMapIncident(current => current?.id === request.target_id ? { ...current, status: "Cancelled" } : current);
+                    setIncidents(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : item));
+                    setSelectedIncident(current => current?.id === request.target_id ? { ...current, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : current);
+                    setMapIncident(current => current?.id === request.target_id ? { ...current, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : current);
                 }} />
 
                 <section className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
@@ -356,7 +378,7 @@ export default function Page() {
                                                             disabled={savingId === incident.id}
                                                             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold outline-none ${statusStyle.bg} ${statusStyle.text}`}
                                                         >
-                                                            {statusOptions.map((statusOption) => <option key={statusOption} value={statusOption}>{statusOption}</option>)}
+                                                            {statusOptions.map((statusOption) => <option key={statusOption} value={statusOption}>{statusOption === "Completed" ? incident.status === "Completed" ? "Resolved" : "Resolve" : statusOption}</option>)}
                                                         </select>
                                                     </td>
                                                     <td className="px-6 py-4.5">
@@ -436,13 +458,26 @@ export default function Page() {
                     onClose={() => setSelectedIncident(null)}
                     onChangeStatus={updateStatus}
                     onOpenGeofence={setMapIncident}
+                    onOpenResolution={setResolutionIncident}
                     savingId={savingId}
+                    onReviewed={request => {
+                        if (request.status !== "Approved") return;
+                        setIncidents(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : item));
+                        setSelectedIncident(current => current?.id === request.target_id ? { ...current, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : current);
+                    }}
                 />
             )}
 
             {mapIncident && !selectedIncident && (
                 <GeofenceModal incident={mapIncident} onClose={() => setMapIncident(null)} onOpenDetails={setSelectedIncident} />
             )}
+            {pendingCancellation && <CancellationReasonModal reference={pendingCancellation.incident_code} saving={savingId === pendingCancellation.id} error={cancellationError} onClose={() => setPendingCancellation(null)} onConfirm={reason => void updateStatus(pendingCancellation.id, "Cancelled", reason)} />}
+            {resolutionIncident && <IncidentResolutionModal key={resolutionIncident.id} incident={resolutionIncident} onClose={() => setResolutionIncident(null)} onResolved={() => {
+                setIncidents(current => current.map(item => item.id === resolutionIncident.id ? { ...item, status: "Completed" } : item));
+                setSelectedIncident(current => current?.id === resolutionIncident.id ? { ...current, status: "Completed" } : current);
+                setMapIncident(current => current?.id === resolutionIncident.id ? { ...current, status: "Completed" } : current);
+                setResolutionIncident(current => current ? { ...current, status: "Completed" } : current);
+            }} />}
         </div>
     );
 }
@@ -456,12 +491,14 @@ function MetricCard({ label, value }: { label: string; value: number }) {
     );
 }
 
-function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, savingId }: {
+function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, onOpenResolution, savingId, onReviewed }: {
     incident: IncidentReport;
     onClose: () => void;
     onChangeStatus: (id: string, status: IncidentStatus) => Promise<void>;
     onOpenGeofence: (incident: IncidentReport) => void;
+    onOpenResolution: (incident: IncidentReport) => void;
     savingId: string | null;
+    onReviewed: (request: import("@/lib/cancellation").CancellationRequest) => void;
 }) {
     const coordinates = parseCoordinates(incident.location_coordinates);
     const position = mapPosition(coordinates);
@@ -500,6 +537,7 @@ function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, savin
                             <p className="mt-2 text-sm leading-6 text-[#0B1F3A]">{incident.description}</p>
                         </div>
 
+
                         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
                             <div className="flex flex-wrap gap-2">
                                 {statusOptions.map((statusOption) => (
@@ -510,11 +548,19 @@ function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, savin
                                         disabled={savingId === incident.id && statusOption === incident.status}
                                         className={`rounded-full border px-3 py-2 text-xs font-bold transition-colors ${statusOption === incident.status ? `${statusStyles[statusOption].bg} ${statusStyles[statusOption].text}` : "border-[#E2E8F0] bg-white text-[#0B1F3A] hover:bg-[#F8FAFC]"}`}
                                     >
-                                        {statusOption}
+                                        {statusOption === "Completed" ? incident.status === "Completed" ? "Resolved" : "Resolve" : statusOption}
                                     </button>
                                 ))}
                             </div>
-                            <div className="mt-3 text-sm text-[#64748B]">Status changes update the Supabase record immediately.</div>
+                            <div className="mt-3 text-sm text-[#64748B]">Choosing Resolve opens the incident report form before the status changes.</div>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
+                            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#64748B]">HOA Incident Report</h3>
+                            <p className="mt-2 text-sm text-slate-600">Complete the separate report form, generate its PDF, and email it to the reporter.</p>
+                            <button type="button" onClick={() => onOpenResolution(incident)} className="mt-3 rounded-lg bg-[#0B1F3A] px-4 py-2 text-sm font-semibold text-white">
+                                {incident.status === "Completed" ? "View or email report" : "Prepare resolution report"}
+                            </button>
                         </div>
 
                         <div className="rounded-2xl border border-[#E2E8F0] bg-[#0B1F3A] p-5 text-white shadow-sm">
@@ -565,6 +611,8 @@ function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, savin
                                 <p><strong>Database row:</strong> {incident.id}</p>
                             </div>
                         </div>
+                        {incident.status === "Cancelled" && incident.cancellation_reason && <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>Cancellation reason:</strong> {incident.cancellation_reason}</div>}
+                        <CancellationRequestsPanel type="incident" targetId={incident.id} onReviewed={onReviewed} />
                     </div>
                 </div>
             </div>

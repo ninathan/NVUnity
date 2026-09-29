@@ -50,6 +50,7 @@ export async function GET() {
       resident_name: row.resolved_resident_name || row.requester_name || row.contact_name || row.contact || null,
       priority: normalizePublicPriority(row.priority),
       status: normalizePublicStatus(row.status),
+      cancellation_reason: row.cancellation_reason ?? null,
       photos: row.photos || [],
       created_at: row.created_at
     });
@@ -112,6 +113,7 @@ export async function GET() {
       unit_number: r.unit_number,
       priority: r.priority,
       status: r.status,
+      cancellation_reason: r.cancellation_reason ?? null,
       created_at: r.created_at
     })) : [];
 

@@ -23,6 +23,7 @@ type ReservationRecord = {
     total_price: number;
     purpose: string;
     status: ReservationStatus;
+    cancellation_reason: string | null;
     qr_payload: string;
     created_at: string;
     payment_method: string | null;
@@ -104,6 +105,7 @@ function formatReservation(row: Record<string, unknown>): ReservationRecord {
         total_price: Number(row.total_price ?? 0),
         purpose: String(row.purpose),
         status,
+        cancellation_reason: (row.cancellation_reason as string | null) ?? null,
         qr_payload: String(row.qr_payload),
         created_at: String(row.created_at),
         payment_method: (row.payment_method as string | null) ?? null,
@@ -123,7 +125,7 @@ export async function GET() {
         const { data, error } = await supabase
             .from("facility_reservations")
             .select(
-                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, qr_payload, created_at, payment_method, payment_status, downpayment_amount, proof_of_payment_uri, payment_method, payment_status, downpayment_amount, proof_of_payment_uri",
+                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, cancellation_reason, qr_payload, created_at, payment_method, payment_status, downpayment_amount, proof_of_payment_uri",
             )
             .order("reservation_date", { ascending: true })
             .order("reservation_time", { ascending: true });

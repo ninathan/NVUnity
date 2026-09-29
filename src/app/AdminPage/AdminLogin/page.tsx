@@ -89,7 +89,7 @@ export default function AdminLoginPage() {
             }
 
             if (staff.role === "Security") {
-                router.replace("/SecurityPage/SecurityIncidentRep");
+                router.replace("/SecurityPage/SecurityDashboard");
                 return;
             }
 

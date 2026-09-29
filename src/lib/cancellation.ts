@@ -30,6 +30,6 @@ export function parseCancellationReview(value: unknown) {
     }
     const note = typeof body.note === "string" ? body.note.trim() : "";
     if (note.length > 500) throw new Error("Review note must be 500 characters or fewer.");
-    if (body.decision === "Rejected" && !note) throw new Error("Explain why the cancellation was rejected.");
+    if (!note) throw new Error(body.decision === "Approved" ? "Enter feedback for the resident before approving." : "Explain why the cancellation was rejected.");
     return { decision: body.decision as CancellationDecision, note };
 }

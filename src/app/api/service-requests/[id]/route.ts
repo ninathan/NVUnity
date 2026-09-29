@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { parseCancellationReason } from "@/lib/cancellationReason";
 
 
 // ============================================================
@@ -72,6 +73,11 @@ export async function PATCH(req: Request, context: any) {
 
     const body = await req.json();
     const { status, priority } = body;
+    let cancellationReason: string | null = null;
+    if (typeof status === "string" && ["cancelled", "canceled"].includes(status.trim().toLowerCase())) {
+      try { cancellationReason = parseCancellationReason(body.cancellation_reason); }
+      catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400 }); }
+    }
 
     const hasStatus =
       typeof status === "string" &&
@@ -195,6 +201,7 @@ export async function PATCH(req: Request, context: any) {
 
       if (hasStatus) {
         adminPayload.status = status.trim();
+        if (cancellationReason) adminPayload.cancellation_reason = cancellationReason;
       }
 
       if (hasPriority) {
@@ -340,6 +347,7 @@ export async function PATCH(req: Request, context: any) {
 
     if (hasStatus) {
       publicPayload.status = mapStatus(status);
+      if (cancellationReason) publicPayload.cancellation_reason = cancellationReason;
     }
 
     if (hasPriority) {
