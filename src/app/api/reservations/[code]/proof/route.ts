@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { requireStaff } from "@/lib/auth/staff";
 
 export async function GET(
   _request: NextRequest,
@@ -16,7 +17,7 @@ export async function GET(
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from("facility_reservations")
-      .select("proof_of_payment_uri")
+      .select("proof_of_payment_uri, archived_at")
       .eq("reservation_code", reservationCode)
       .maybeSingle();
 
@@ -24,6 +25,10 @@ export async function GET(
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    if (data?.archived_at) {
+      const access = await requireStaff();
+      if (access.response) return access.response;
+    }
     if (!data?.proof_of_payment_uri) {
       return NextResponse.json({ error: "No payment proof found for this reservation." }, { status: 404 });
     }

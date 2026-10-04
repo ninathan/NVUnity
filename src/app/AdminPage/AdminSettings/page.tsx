@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
-import { Shield, Bell, Car, AlertTriangle, Check, RefreshCw } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Shield, Car, AlertTriangle, Check, RefreshCw, Bell } from "lucide-react";
+import { DataRetentionSettings, RetentionDurationSetting } from "@/components/DataRetentionSettings";
 import { Sidebar } from "@/components/sideBarAd";
 
 export default function SettingsView() {
@@ -20,6 +21,20 @@ export default function SettingsView() {
 
     const [saved, setSaved] = useState(false);
 
+    const [timeoutLoading, setTimeoutLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [settingsError, setSettingsError] = useState('');
+    useEffect(() => {
+        let active = true;
+        fetch('/api/admin/security-settings', { cache: 'no-store' }).then(async response => {
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Could not load session timeout.');
+            if (active) setSettings(previous => ({ ...previous, sessionTimeout: data.session_timeout_minutes === 60 ? '1 hour' : `${data.session_timeout_minutes} minutes` }));
+        }).catch(error => { if (active) setSettingsError(error.message); })
+            .finally(() => { if (active) setTimeoutLoading(false); });
+        return () => { active = false; };
+    }, []);
+
     // Toggle state handler
     const handleToggle = (key: keyof typeof settings) => {
         setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -31,16 +46,26 @@ export default function SettingsView() {
     };
 
     // Save feedback handler
-    const handleSave = () => {
-        setSaved(true);
-        setTimeout(() => setSaved(false), 3000);
+    const handleSave = async () => {
+        setSaving(true); setSettingsError(''); setSaved(false);
+        try {
+            const response = await fetch('/api/admin/security-settings', {
+                method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_timeout_minutes: settings.sessionTimeout === '1 hour' ? 60 : Number.parseInt(settings.sessionTimeout) }),
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Could not save session timeout.');
+            setSaved(true);
+            setTimeout(() => setSaved(false), 3000);
+        } catch (error) { setSettingsError(error instanceof Error ? error.message : 'Could not save session timeout.'); }
+        finally { setSaving(false); }
     };
 
     // Reset to default settings
     const handleReset = () => {
         setSettings({
             twoFactor: true,
-            sessionTimeout: "15 minutes",
+            sessionTimeout: "30 minutes",
             passwordComplexity: true,
             emailNotifications: true,
             smsAlerts: false,
@@ -63,7 +88,7 @@ export default function SettingsView() {
                     {saved && (
                         <div className="flex items-center gap-2 bg-emerald-50 text-emerald-600 border border-emerald-200 px-4 py-2 rounded-xl text-sm font-semibold animate-in fade-in duration-200">
                             <Check className="w-4 h-4" />
-                            <span>Settings saved successfully!</span>
+                            <span>Session timeout saved successfully!</span>
                         </div>
                     )}
                 </div>
@@ -79,7 +104,7 @@ export default function SettingsView() {
                         </div>
                         <div className="space-y-4">
                             {/* 2FA Toggle */}
-                            <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                            {/* <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                                 <div>
                                     <p className="font-medium text-[#0B1F3A]">Two-Factor Authentication</p>
                                     <p className="text-sm text-slate-500">Require 2FA for admin login</p>
@@ -95,15 +120,17 @@ export default function SettingsView() {
                                             }`}
                                     />
                                 </button>
-                            </div>
+                            </div> */}
 
                             {/* Session Timeout */}
                             <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                                 <div>
                                     <p className="font-medium text-[#0B1F3A]">Session Timeout</p>
-                                    <p className="text-sm text-slate-500">Auto logout after inactivity</p>
+                                    <p className="text-sm text-slate-500">Log out Admin and Security sessions after inactivity</p>
                                 </div>
                                 <select
+                                    aria-label="Session timeout"
+                                    disabled={timeoutLoading || saving}
                                     value={settings.sessionTimeout}
                                     onChange={(e) => handleSelectChange("sessionTimeout", e.target.value)}
                                     className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 outline-none focus:border-[#00C4A7]"
@@ -115,7 +142,7 @@ export default function SettingsView() {
                             </div>
 
                             {/* Password Complexity */}
-                            <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                            {/* <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                                 <div>
                                     <p className="font-medium text-[#0B1F3A]">Password Complexity</p>
                                     <p className="text-sm text-slate-500">Minimum security requirements</p>
@@ -131,11 +158,12 @@ export default function SettingsView() {
                                             }`}
                                     />
                                 </button>
-                            </div>
+                            </div> */}
                         </div>
                     </div>
 
-                    {/* Notification Settings */}
+                    {/* Notification card temporarily disabled. */}
+
                     <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 shadow-sm">
                         <div className="flex items-center gap-3 mb-6">
                             <div className="p-3 rounded-xl bg-indigo-50 text-indigo-600">
@@ -144,7 +172,7 @@ export default function SettingsView() {
                             <h3 className="text-xl font-bold font-display text-[#0B1F3A]">Notifications</h3>
                         </div>
                         <div className="space-y-4">
-                            {/* Email Notifications */}
+
                             <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                                 <div>
                                     <p className="font-medium text-[#0B1F3A]">Email Notifications</p>
@@ -163,7 +191,7 @@ export default function SettingsView() {
                                 </button>
                             </div>
 
-                            {/* SMS Alerts */}
+
                             <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                                 <div>
                                     <p className="font-medium text-[#0B1F3A]">SMS Alerts</p>
@@ -182,7 +210,7 @@ export default function SettingsView() {
                                 </button>
                             </div>
 
-                            {/* Push Notifications */}
+
                             <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                                 <div>
                                     <p className="font-medium text-[#0B1F3A]">Push Notifications</p>
@@ -203,15 +231,19 @@ export default function SettingsView() {
                         </div>
                     </div>
 
+
+                    <DataRetentionSettings />
+
                     {/* ANPR Vehicle Monitoring Settings */}
-                    <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 shadow-sm">
-                        <div className="flex items-center gap-3 mb-6">
+                    <div className="flex h-96 min-w-0 flex-col overflow-hidden bg-white border border-[#E2E8F0] rounded-xl p-6 shadow-sm">
+                        <div className="flex shrink-0 items-center gap-3 mb-6">
                             <div className="p-3 rounded-xl bg-amber-50 text-amber-600">
                                 <Car className="w-6 h-6" />
                             </div>
                             <h3 className="text-xl font-bold font-display text-[#0B1F3A]">Vehicle Monitoring</h3>
                         </div>
-                        <div className="space-y-4">
+                        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-3 [scrollbar-gutter:stable] focus-visible:outline-2 focus-visible:outline-[#00C4A7]" tabIndex={0} role="region" aria-label="Vehicle monitoring settings">
+                            <RetentionDurationSetting module="vehicle-monitoring" label="Detection log" defaultYears={5} />
                             {/* ANPR Toggle */}
                             <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                                 <div>
@@ -250,7 +282,7 @@ export default function SettingsView() {
                                 </button>
                             </div>
 
-                            {/* Log Retention */}
+                            {/* Log Retention
                             <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                                 <div>
                                     <p className="font-medium text-[#0B1F3A]">Log Retention</p>
@@ -265,7 +297,7 @@ export default function SettingsView() {
                                     <option value="60 days">60 days</option>
                                     <option value="90 days">90 days</option>
                                 </select>
-                            </div>
+                            </div> */}
                         </div>
                     </div>
 
@@ -293,26 +325,30 @@ export default function SettingsView() {
                                     Healthy
                                 </span>
                             </div>
-                            <div className="flex justify-between items-center py-1">
+                            {/* <div className="flex justify-between items-center py-1">
                                 <span className="text-slate-500 text-sm">Active Cameras</span>
                                 <span className="text-sm font-semibold text-[#0B1F3A]">8 / 8</span>
-                            </div>
+                            </div> */}
                         </div>
                     </div>
                 </div>
 
+                {timeoutLoading && <p role="status" className="text-sm text-slate-500">Loading session timeout?</p>}
+                {settingsError && <p role="alert" className="text-sm text-red-600">{settingsError}</p>}
                 {/* Buttons */}
                 <div className="flex gap-4 pt-2">
                     <button
                         type="button"
                         onClick={handleSave}
+                        disabled={timeoutLoading || saving}
                         className="px-6 py-3 bg-[#00C4A7] hover:opacity-90 text-white rounded-xl font-medium text-sm transition-all shadow-sm"
                     >
-                        Save Changes
+                        {saving ? 'Saving?' : 'Save Changes'}
                     </button>
                     <button
                         type="button"
                         onClick={handleReset}
+                        disabled={timeoutLoading || saving}
                         className="flex items-center gap-2 px-6 py-3 bg-white text-[#0B1F3A] border border-[#E2E8F0] hover:bg-slate-50 rounded-xl font-medium text-sm transition-all shadow-sm"
                     >
                         <RefreshCw className="w-4 h-4 text-slate-400" />

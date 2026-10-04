@@ -51,3 +51,9 @@ examples/esp32_occupancy_pir/test_api_payload.js
 occupancy_detector_agent_goal_plan(1).md
 
 !/supabase/migrations/20260925_cancellation_review.sql
+!/supabase/migrations/20261004_service_request_retention.sql
+!/supabase/migrations/20261004_service_request_retention_settings.sql
+!/supabase/migrations/20261004_incident_report_retention.sql
+!/supabase/migrations/20261004_booking_retention.sql
+!/supabase/migrations/20261004_vehicle_retention.sql
+!/supabase/migrations/20261004_sensor_event_retention.sql

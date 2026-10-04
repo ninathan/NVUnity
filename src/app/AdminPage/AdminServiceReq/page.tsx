@@ -2,6 +2,7 @@
 
 import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
 import CancellationReasonModal from "@/components/CancellationReasonModal";
+import { ServiceRequestRetention } from "@/components/ServiceRequestRetention";
 
 import React from 'react'
 import { useState, useEffect } from 'react'
@@ -11,6 +12,11 @@ import { Sidebar } from '@/components/sideBarAd';
 import { searchBar as Searchbar } from '@/components/searchBar';
 
 interface ServiceRequest {
+    source?: 'public' | 'nv_admin';
+    closed_at?: string | null;
+    retention_expires_at?: string | null;
+    archived_at?: string | null;
+    retention_hold?: boolean;
     id: string;
     request_code?: string;
     request_type?: string;
@@ -86,13 +92,15 @@ const page = () => {
     const [pendingCancellation, setPendingCancellation] = useState<ServiceRequest | null>(null);
     const [cancellationError, setCancellationError] = useState("");
     const [savingCancellation, setSavingCancellation] = useState(false);
+    const [archiveView, setArchiveView] = useState(false);
+    const [savingHold, setSavingHold] = useState(false);
 
     useEffect(() => {
         let mounted = true;
         const load = async () => {
             setLoading(true);
             try {
-                const res = await fetch('/api/service-requests');
+                const res = await fetch(`/api/service-requests?archived=${archiveView}`);
                 const data = await res.json();
                 // Accept either an array or a supabase-like { data, error } wrapper
                 let items = [];
@@ -119,11 +127,11 @@ const page = () => {
             mounted = false;
             window.clearInterval(interval);
         };
-    }, []);
+    }, [archiveView]);
 
     useEffect(() => {
         setCurrentPage(1);
-    }, [searchQuery, statusFilter]);
+    }, [searchQuery, statusFilter, archiveView]);
 
     const filteredRequests = Array.isArray(requests) ? requests.filter((request) => {
         const requestStatus = normalizeStatus(request.status);
@@ -241,6 +249,9 @@ const page = () => {
                         </button>
                     </div> */}
                 </div>
+                <ServiceRequestRetention archived={archiveView} onViewChange={value => {
+                    setArchiveView(value); setRequests([]); setSelectedRequest(null);
+                }} />
                 {/* Details modal */}
                 {selectedRequest && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setSelectedRequest(null)}>
@@ -258,6 +269,30 @@ const page = () => {
                                     <p className="text-sm text-gray-600 mt-1"><strong>Unit:</strong> {selectedRequest.unit_number || '—'}</p>
                                     <p className="text-sm text-gray-600 mt-1"><strong>Priority:</strong> {selectedRequest.priority || 'Medium'}</p>
                                     <p className="text-sm text-gray-600 mt-1"><strong>Status:</strong> {formatStatus(selectedRequest.status)}</p>
+                                    <p className="text-sm text-gray-600 mt-1"><strong>Archive date:</strong> {selectedRequest.archived_at
+                                        ? new Date(selectedRequest.archived_at).toLocaleDateString()
+                                        : selectedRequest.retention_hold ? 'On hold'
+                                        : selectedRequest.retention_expires_at ? new Date(selectedRequest.retention_expires_at).toLocaleDateString()
+                                        : 'Not scheduled'}</p>
+                                    <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
+                                        <input type="checkbox" checked={Boolean(selectedRequest.retention_hold)} disabled={savingHold}
+                                            onChange={async event => {
+                                                const request = selectedRequest;
+                                                setSavingHold(true);
+                                                try {
+                                                    const response = await fetch('/api/service-requests/retention', {
+                                                        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                                                        body: JSON.stringify({ id: request.id, source: request.source, retention_hold: event.target.checked }),
+                                                    });
+                                                    const data = await response.json();
+                                                    if (!response.ok) throw new Error(data.error);
+                                                    setRequests(current => current.map(item => item.id === request.id && item.source === request.source ? { ...item, ...data } : item));
+                                                    setSelectedRequest(current => current?.id === request.id && current.source === request.source ? { ...current, ...data } : current);
+                                                } catch (error) { alert(error instanceof Error ? error.message : 'Could not update hold.'); }
+                                                finally { setSavingHold(false); }
+                                            }} />
+                                        Hold automatic archiving
+                                    </label>
                                 </div>
                                 <div>
                                     <p className="text-sm text-gray-600"><strong>Submitted:</strong> {new Date(selectedRequest.created_at || '').toLocaleString()}</p>
@@ -280,9 +315,17 @@ const page = () => {
                                 <div className="mt-4">
                                     <h3 className="font-semibold text-black">Photos</h3>
                                     <div className="mt-2 grid grid-cols-3 gap-2">
-                                        {selectedRequest.photos.map((p: any, i: number) => (
-                                            <img key={i} src={typeof p === 'string' ? p : (p.url || p.path || '')} alt={`photo-${i}`} className="w-full h-28 object-cover rounded-md border" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
-                                        ))}
+                                        {selectedRequest.photos.map((photo: unknown, index: number) => {
+                                            const entry = photo && typeof photo === "object" ? photo as Record<string, unknown> : null;
+                                            const source = typeof photo === "string" ? photo : entry?.url || entry?.path;
+                                            if (typeof source !== "string" || !source) return null;
+                                            return (
+                                                <a key={`${source}-${index}`} href={source} target="_blank" rel="noopener noreferrer" aria-label={`Open service request photo ${index + 1} in a new tab`} className="group block rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-600">
+                                                    <img src={source} alt={`Service request photo ${index + 1}`} className="h-28 w-full cursor-zoom-in rounded-md border object-cover transition group-hover:opacity-90" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+                                                    <span className="mt-1 block text-xs font-semibold text-teal-700">View full image ↗</span>
+                                                </a>
+                                            );
+                                        })}
                                     </div>
                                 </div>
                             )}

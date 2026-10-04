@@ -1,4 +1,5 @@
 "use client";
+import IncidentReportPdfActions from "@/components/IncidentReportPdfActions";
 
 import { useEffect, useState, type FormEvent } from "react";
 import { AGENCY_OPTIONS, createEmptyResolution, EVIDENCE_OPTIONS, INCIDENT_TYPE_OPTIONS, RECOMMENDATION_OPTIONS, RELATIONSHIP_OPTIONS, type IncidentResolution, type ReportPerson } from "@/lib/incidentResolution";
@@ -115,6 +116,7 @@ export default function IncidentResolutionModal({ incident, onClose, onResolved 
           <p className="mt-2">The report control number and report date are generated when you submit. A PDF is emailed to the reporter&apos;s account address.</p>
           {incident.is_anonymous && <p className="mt-2 font-semibold text-amber-800">Anonymous report: the reporter&apos;s name and contact details will not appear in the PDF.</p>}
           {delivery && <p className="mt-3 rounded-lg bg-emerald-50 p-2 text-emerald-900">{delivery}</p>}
+          {delivery && <IncidentReportPdfActions key={incident.id} incidentId={incident.id} />}
         </div>
 
         <div className="space-y-5">
@@ -157,12 +159,9 @@ export default function IncidentResolutionModal({ incident, onClose, onResolved 
             <Checkboxes label="Evidence available" options={EVIDENCE_OPTIONS} selected={form.evidence} onChange={value => set("evidence", value)} />
           </section>
 
-          <section className={sectionClass}><h3 className="text-center font-bold text-[#0B1F3A]">7. Acknowledgment &amp; Signature</h3>
-            <p className="text-center text-sm text-slate-700">I certify that the information recorded in this report is true, accurate, and complete to the best of my knowledge.</p>
-            <p className="text-center text-xs text-slate-600">The PDF leaves the signature and date blank for handwritten completion at the bottom of the report.</p>
-          </section>
+          
 
-          <section className={sectionClass}><h3 className="text-center font-bold text-[#0B1F3A]">8. For HOA Board &amp; Security Use Only</h3>
+          <section className={sectionClass}><h3 className="text-center font-bold text-[#0B1F3A]">7  . For HOA Board &amp; Security Use Only</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm text-slate-700">Received By *<input required value={form.receivedBy} maxLength={120} onChange={event => set("receivedBy", event.target.value)} className={inputClass} /></label>
               <label className="text-sm text-slate-700">Position / Role<input value={form.positionRole} maxLength={120} onChange={event => set("positionRole", event.target.value)} className={inputClass} /></label>
@@ -178,6 +177,11 @@ export default function IncidentResolutionModal({ incident, onClose, onResolved 
             <div><div className="border-b border-black" /><p className="mt-2 text-xs text-slate-700">Date Signed</p></div>
           </div>
         </div>
+
+        <section className={sectionClass}><h3 className="text-center font-bold text-[#0B1F3A]">8. Acknowledgment &amp; Signature</h3>
+            <p className="text-center text-sm text-slate-700">I certify that the information recorded in this report is true, accurate, and complete to the best of my knowledge.</p>
+            <p className="text-center text-xs text-slate-600">The PDF leaves the signature and date blank for handwritten completion at the bottom of the report.</p>
+          </section>
 
         {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {message && <p role="status" className="mt-5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}

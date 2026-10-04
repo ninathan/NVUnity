@@ -1,18 +1,27 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { requireStaff } from '@/lib/auth/staff';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const archiveView = new URL(req.url).searchParams.get('archived') === 'true';
+  if (archiveView) {
+    const auth = await requireStaff();
+    if (auth.response) return auth.response;
+  }
   const supabase = createSupabaseAdminClient();
 
   try {
     // Fetch admin-owned requests
+    const adminQuery = supabase.schema('nv_admin').from('service_requests').select('*');
+    const publicQuery = supabase.from('service_requests').select('*');
     const [{ data: adminData, error: adminErr }, { data: publicData, error: publicErr }] = await Promise.all([
-      supabase.from('nv_admin.service_requests').select('*').order('created_at', { ascending: false }),
-      supabase.from('service_requests').select('*').order('created_at', { ascending: false })
+      (archiveView ? adminQuery.not('archived_at', 'is', null) : adminQuery.is('archived_at', null)).order('created_at', { ascending: false }),
+      (archiveView ? publicQuery.not('archived_at', 'is', null) : publicQuery.is('archived_at', null)).order('created_at', { ascending: false })
     ]);
 
     if (adminErr) console.warn('nv_admin fetch error', adminErr.message);
     if (publicErr) console.warn('public fetch error', publicErr.message);
+    if (publicErr) return NextResponse.json({ error: 'Service requests unavailable. Check the retention migration.' }, { status: 503 });
 
     const normalizePublicStatus = (status: string | null | undefined) => {
       const value = String(status ?? '').trim();
@@ -40,6 +49,11 @@ export async function GET() {
     };
 
     const normalizePublic = (row: any) => ({
+      source: 'public',
+      closed_at: row.closed_at ?? null,
+      retention_expires_at: row.retention_expires_at ?? null,
+      retention_hold: row.retention_hold ?? false,
+      archived_at: row.archived_at ?? null,
       id: row.id,
       request_code: row.request_code,
       request_type: row.category,
@@ -105,6 +119,12 @@ export async function GET() {
       }
     }
     const normalizedAdmin = Array.isArray(adminData) ? adminData.map((r: any) => ({
+      source: 'nv_admin',
+      closed_at: r.closed_at ?? null,
+      retention_expires_at: r.retention_expires_at ?? null,
+      retention_hold: r.retention_hold ?? false,
+      archived_at: r.archived_at ?? null,
+      photos: r.photos || [],
       id: r.id,
       request_code: r.request_code,
       request_type: r.request_type,
@@ -118,7 +138,9 @@ export async function GET() {
     })) : [];
 
     // Merge and sort by created_at desc
-    const merged = [...normalizedAdmin, ...normalizedPublic].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    const merged = [...normalizedAdmin, ...normalizedPublic]
+      .filter(row => archiveView ? Boolean(row.archived_at) : !row.archived_at)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
     return NextResponse.json(merged);
   } catch (err: any) {
@@ -131,7 +153,7 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const { request_code, request_type, description, resident_name, unit_number, priority } = body;
-    const { data, error } = await supabase.from('nv_admin.service_requests').insert([
+    const { data, error } = await supabase.schema('nv_admin').from('service_requests').insert([
       { request_code, request_type, description, resident_name, unit_number, priority }
     ]).select().single();
 

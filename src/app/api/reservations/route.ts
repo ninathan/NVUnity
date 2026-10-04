@@ -1,13 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
+import { validateReservationName, validateReservationPhone } from "@/lib/reservationValidation";
 import { getOccupiedTimeSlots, parseTimeToMinutes } from "@/lib/bookingAvailability";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sendNotificationEmailSafely } from "@/lib/notifications/sendNotificationEmail";
+import { requireStaff } from "@/lib/auth/staff";
+import { visitorPaymentStatus } from "@/lib/visitorPayment";
 
 type ReservationType = "Resident" | "Visitor";
 type ReservationStatus = "Pending" | "Confirmed" | "Cancelled";
 
 type ReservationRecord = {
+    closed_at: string | null;
+    retention_expires_at: string | null;
+    retention_hold: boolean;
+    archived_at: string | null;
+    retention_financial_settled_at: string | null;
+    retention_cancelled_at: string | null;
     id: string;
     reservation_code: string;
     reservation_type: ReservationType;
@@ -90,6 +99,12 @@ function formatReservation(row: Record<string, unknown>): ReservationRecord {
               : "Pending";
 
     return {
+        closed_at: (row.closed_at as string | null) ?? null,
+        retention_expires_at: (row.retention_expires_at as string | null) ?? null,
+        retention_hold: Boolean(row.retention_hold),
+        archived_at: (row.archived_at as string | null) ?? null,
+        retention_financial_settled_at: (row.retention_financial_settled_at as string | null) ?? null,
+        retention_cancelled_at: (row.retention_cancelled_at as string | null) ?? null,
         id: String(row.id),
         reservation_code: String(row.reservation_code),
         reservation_type: row.reservation_type === "Visitor" ? "Visitor" : "Resident",
@@ -109,7 +124,7 @@ function formatReservation(row: Record<string, unknown>): ReservationRecord {
         qr_payload: String(row.qr_payload),
         created_at: String(row.created_at),
         payment_method: (row.payment_method as string | null) ?? null,
-        payment_status: (row.payment_status as string | null) ?? null,
+        payment_status: visitorPaymentStatus(row.downpayment_amount == null ? null : Number(row.downpayment_amount), Number(row.total_price)),
         downpayment_amount: row.downpayment_amount == null ? null : Number(row.downpayment_amount),
         proof_of_payment_uri: (row.proof_of_payment_uri as string | null) ?? null,
     };
@@ -119,14 +134,20 @@ function buildValidationUrl(request: NextRequest, code: string) {
     return new URL(`/reservation/validate?code=${encodeURIComponent(code)}`, request.url).toString();
 }
 
-export async function GET() {
+export async function GET(request: Request) {
     try {
+        const archived = new URL(request.url).searchParams.get('archived') === 'true';
+        if (archived) {
+            const access = await requireStaff();
+            if (access.response) return access.response;
+        }
         const supabase = createSupabaseAdminClient();
-        const { data, error } = await supabase
+        const query = supabase
             .from("facility_reservations")
             .select(
-                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, cancellation_reason, qr_payload, created_at, payment_method, payment_status, downpayment_amount, proof_of_payment_uri",
-            )
+                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, cancellation_reason, qr_payload, created_at, payment_method, payment_status, downpayment_amount, proof_of_payment_uri, closed_at, retention_expires_at, retention_hold, archived_at, retention_financial_settled_at, retention_cancelled_at",
+            );
+        const { data, error } = await (archived ? query.not('archived_at', 'is', null) : query.is('archived_at', null))
             .order("reservation_date", { ascending: true })
             .order("reservation_time", { ascending: true });
 
@@ -144,6 +165,10 @@ export async function GET() {
 export async function POST(request: NextRequest) {
     try {
         const body = (await request.json()) as Partial<ReservationPayload>;
+        const contactError = validateReservationName(body.fullName) || validateReservationPhone(body.phone);
+        if (contactError) {
+            return NextResponse.json({ error: contactError }, { status: 400 });
+        }
         const reservationType = body.reservationType;
         const fullName = body.fullName?.trim();
         const email = body.email?.trim().toLowerCase();

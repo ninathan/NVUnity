@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { requireStaff } from "@/lib/auth/staff";
 
 type OccupancyDeviceRecord = {
     id: string;
@@ -93,9 +94,22 @@ function isMissingTableError(message: string) {
     return /does not exist|relation .* not found|no such table/i.test(message);
 }
 
-export async function GET() {
+export async function GET(request: Request) {
     try {
+        const search = new URL(request.url).searchParams;
+        const rawPage = search.get('event_page') ?? '1';
+        if (!/^[1-9]\d{0,5}$/.test(rawPage)) return NextResponse.json({ error: 'Invalid event page.' }, { status: 400 });
+        const eventPage = Number(rawPage);
+        const pageSize = 10;
+        const archived = search.get('events_archived') === 'true';
+        if (archived) {
+            const access = await requireStaff();
+            if (access.response) return access.response;
+        }
         const supabase = createSupabaseAdminClient();
+        let eventQuery = supabase.from('occupancy_events')
+            .select('id, device_id, device_identifier, event_type, state, occurred_at, message, metadata', { count: 'exact' });
+        eventQuery = archived ? eventQuery.not('archived_at', 'is', null) : eventQuery.is('archived_at', null);
 
         const [devicesResult, eventsResult] = await Promise.all([
             supabase
@@ -105,11 +119,8 @@ export async function GET() {
                 )
                 .order("last_seen", { ascending: false })
                 .limit(50),
-            supabase
-                .from("occupancy_events")
-                .select("id, device_id, device_identifier, event_type, state, occurred_at, message, metadata")
-                .order("occurred_at", { ascending: false })
-                .limit(20),
+            eventQuery.order('occurred_at', { ascending: false }).order('id', { ascending: false })
+                .range((eventPage - 1) * pageSize, eventPage * pageSize - 1),
         ]);
 
         if (devicesResult.error) {
@@ -119,17 +130,14 @@ export async function GET() {
             return NextResponse.json({ error: devicesResult.error.message }, { status: 500 });
         }
 
-        if (eventsResult.error) {
-            if (isMissingTableError(eventsResult.error.message)) {
-                return NextResponse.json({ devices: devicesResult.data ?? [], events: [] }, { status: 200 });
-            }
-            return NextResponse.json({ error: eventsResult.error.message }, { status: 500 });
-        }
-
         const devices = (devicesResult.data ?? []) as OccupancyDeviceRecord[];
         const events = (eventsResult.data ?? []) as OccupancyEventRecord[];
 
         return NextResponse.json({
+            // A cleanup can empty the last page between refreshes. Let the UI return to page one.
+            events_error: eventsResult.error && eventsResult.error.code !== 'PGRST103' ? 'Sensor events are unavailable. Check the sensor-event retention migration.' : null,
+            events_pagination: { page: eventPage, page_size: pageSize, total: eventsResult.count ?? 0,
+                total_pages: Math.max(1, Math.ceil((eventsResult.count ?? 0) / pageSize)) },
             devices: devices.map((device) => ({
                 id: device.id,
                 device_id: device.device_id,

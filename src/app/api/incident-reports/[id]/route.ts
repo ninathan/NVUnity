@@ -2,10 +2,15 @@ import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { parseCancellationReason } from "@/lib/cancellationReason";
+import { checkIncidentArchiveAccess } from "@/lib/incidentArchiveAccess";
 
 type IncidentStatus = "Received" | "In Progress" | "Completed" | "Cancelled";
 
 type IncidentRow = {
+    closed_at: string | null;
+    retention_expires_at: string | null;
+    retention_hold: boolean;
+    archived_at: string | null;
     id: string;
     incident_code: string;
     incident_type: string;
@@ -55,6 +60,10 @@ async function resolveReporterLabel(supabase: ReturnType<typeof createSupabaseAd
 
 function formatIncident(row: IncidentRow, reporterLabel: string) {
     return {
+        closed_at: row.closed_at,
+        retention_expires_at: row.retention_expires_at,
+        retention_hold: row.retention_hold,
+        archived_at: row.archived_at,
         id: row.id,
         incident_code: row.incident_code,
         incident_type: row.incident_type,
@@ -76,7 +85,7 @@ async function loadIncidentById(id: string) {
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
         .from("incident_reports")
-        .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at")
+        .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at, closed_at, retention_expires_at, retention_hold, archived_at")
         .eq("id", id)
         .single();
 
@@ -100,6 +109,8 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
             return NextResponse.json({ error: "Incident id is required." }, { status: 400 });
         }
 
+        const archiveError = await checkIncidentArchiveAccess(access.supabase, id, access.actor.role);
+        if (archiveError) return archiveError;
         const result = await loadIncidentById(id);
         if ("error" in result) {
             return NextResponse.json({ error: result.error }, { status: 404 });
@@ -138,11 +149,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         const staff = await requireStaff(["Admin", "Security"]);
         if (staff.response) return staff.response;
         const supabase = staff.supabase;
-        const { data, error } = await supabase
+        const archiveError = await checkIncidentArchiveAccess(supabase, id, staff.actor.role);
+        if (archiveError) return archiveError;
+        const update = supabase
             .from("incident_reports")
             .update(body.status === "Cancelled" ? { status: body.status, cancellation_reason: cancellationReason } : { status: body.status })
-            .eq("id", id)
-            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at")
+            .eq("id", id);
+        if (staff.actor.role !== 'Admin') update.is('archived_at', null);
+        const { data, error } = await update
+            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at, closed_at, retention_expires_at, retention_hold, archived_at")
             .single();
 
         if (error || !data) {

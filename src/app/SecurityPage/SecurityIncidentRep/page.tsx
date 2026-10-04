@@ -1,4 +1,5 @@
 "use client";
+import IncidentReportPdfActions from "@/components/IncidentReportPdfActions";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search, X } from "lucide-react";
@@ -98,8 +99,9 @@ export default function SecurityIncidentReportLogPage() {
             <div className="space-y-5 p-6 text-sm text-[#0B1F3A]">
                 <div className="grid gap-4 sm:grid-cols-2"><Detail label="Status" value={selected.status} /><Detail label="Reported by" value={selected.is_anonymous ? "Anonymous resident" : selected.reporter_label} /><Detail label="Occurred at" value={formatDate(selected.occurred_at)} /><Detail label="Reported at" value={formatDate(selected.created_at)} /><Detail label="Location" value={selected.location} /><Detail label="Coordinates" value={selected.location_coordinates || "Not provided"} /></div>
                 <div><h3 className="font-bold">Description</h3><p className="mt-2 whitespace-pre-wrap rounded-xl bg-slate-50 p-4 leading-6">{selected.description}</p></div>
+                <div><h3 className="font-bold">HOA Incident Report</h3><IncidentReportPdfActions key={selected.id} incidentId={selected.id} /></div>
                 {selected.status === "Cancelled" && selected.cancellation_reason && <div className="rounded-xl bg-red-50 p-4 text-red-800"><strong>Cancellation reason:</strong> {selected.cancellation_reason}</div>}
-                <div><h3 className="font-bold">Photos</h3>{selected.photos?.length ? <div className="mt-3 grid gap-3 sm:grid-cols-2">{selected.photos.map((photo, index) => <a key={`${photo}-${index}`} href={photo} target="_blank" rel="noreferrer"><Image src={photo} alt={`Incident attachment ${index + 1}`} width={360} height={192} unoptimized className="h-48 w-full rounded-xl border object-cover" /></a>)}</div> : <p className="mt-2 text-slate-500">No photos attached.</p>}</div>
+                <div><h3 className="font-bold">Photos</h3>{selected.photos?.length ? <div className="mt-3 grid gap-3 sm:grid-cols-2">{selected.photos.map((photo, index) => <a key={`${photo}-${index}`} href={photo} target="_blank" rel="noopener noreferrer" aria-label={`Open incident photo ${index + 1} in a new tab`} className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-600"><Image src={photo} alt={`Incident attachment ${index + 1}`} width={360} height={192} unoptimized className="h-48 w-full cursor-zoom-in rounded-xl border object-cover hover:opacity-90" /><span className="mt-1 block text-xs font-semibold text-teal-700">View full image ↗</span></a>)}</div> : <p className="mt-2 text-slate-500">No photos attached.</p>}</div>
             </div>
         </div></div>}
     </div>;

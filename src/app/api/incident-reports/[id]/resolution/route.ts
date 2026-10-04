@@ -1,3 +1,4 @@
+import { checkIncidentArchiveAccess } from "@/lib/incidentArchiveAccess";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth/staff";
@@ -19,6 +20,8 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         if (access.response) return access.response;
         const { id } = await context.params;
         if (!UUID.test(id)) return NextResponse.json({ error: "Invalid incident ID." }, { status: 400 });
+        const archiveError = await checkIncidentArchiveAccess(access.supabase, id, access.actor.role);
+        if (archiveError) return archiveError;
         const { data, error } = await access.supabase.from("notification_logs")
             .select("status,created_at,sent_at,metadata,error_message")
             .eq("category", "incident-resolution-report")
@@ -44,6 +47,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         if (access.response) return access.response;
         const { id } = await context.params;
         if (!UUID.test(id)) return NextResponse.json({ error: "Invalid incident ID." }, { status: 400 });
+        const archiveError = await checkIncidentArchiveAccess(access.supabase, id, access.actor.role);
+        if (archiveError) return archiveError;
 
         let form;
         try { form = parseIncidentResolution((await request.json()).form); }
@@ -107,7 +112,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
                 attachments: [{ filename: `${controlNumber}.pdf`, content: pdf }],
                 idempotencyKey: `incident-resolution-${reportHash}`,
                 category: "incident-resolution-report",
-                metadata: { incident_id: id, report_hash: reportHash, control_number: controlNumber, prepared_at: preparedAt, form: safeForm },
+                metadata: { incident_id: id, report_hash: reportHash, control_number: controlNumber, prepared_at: preparedAt, form: safeForm, pdf_base64: pdf.toString("base64") },
             });
         } catch (error) {
             console.error("Incident resolution email failed", error);

@@ -147,10 +147,7 @@ export async function createIncidentResolutionPdf(input: {
   section("6. EVIDENCE ATTACHMENTS");
   checkedOptions(EVIDENCE_OPTIONS, form.evidence);
 
-  section("7. ACKNOWLEDGMENT & SIGNATURE");
-  line("I certify that the information recorded in this report is true, accurate, and complete to the best of my knowledge.", { align: "center" });
-
-  section("8. FOR HOA BOARD & SECURITY USE ONLY");
+  section("7. FOR HOA BOARD & SECURITY USE ONLY");
   field("Received By", form.receivedBy);
   field("Date/Time Received", dateTime(incident.created_at));
   field("Position / Role", form.positionRole);
@@ -161,6 +158,9 @@ export async function createIncidentResolutionPdf(input: {
   checkedOptions(RECOMMENDATION_OPTIONS, form.recommendations);
   field("Reviewed By (HOA Board Officer)", form.reviewedBy);
   field("Review Date", form.reviewedAt);
+
+  section("8. ACKNOWLEDGMENT & SIGNATURE");
+  line("I certify that the information recorded in this report is true, accurate, and complete to the best of my knowledge.", { align: "center" });
 
   // Keep the handwritten signature and date at the bottom of the final page.
   if (y < MARGIN + 140) newPage();

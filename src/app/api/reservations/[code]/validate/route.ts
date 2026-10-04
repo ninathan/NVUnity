@@ -11,7 +11,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ co
         const supabase = createSupabaseAdminClient();
         const { data, error } = await supabase.from("facility_reservations")
             .select("id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, qr_payload, created_at")
-            .eq("reservation_code", code.trim()).maybeSingle();
+            .eq("reservation_code", code.trim()).is('archived_at', null).maybeSingle();
         if (error) throw new Error("Unable to validate reservation.");
         const accepted = data?.status === "Confirmed";
         const { error: auditError } = await supabase.from("audit_logs").insert({

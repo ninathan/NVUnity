@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { parseCancellationReason } from "@/lib/cancellationReason";
+import { requireStaff } from "@/lib/auth/staff";
 
 
 // ============================================================
@@ -131,12 +132,11 @@ export async function PATCH(req: Request, context: any) {
         return "In Progress";
       }
 
-      if (
-        normalized === "completed" ||
-        normalized === "approved"
-      ) {
+      if (normalized === "completed") {
         return "Completed";
       }
+
+      if (normalized === "approved") return "Approved";
 
       if (
         normalized === "cancelled" ||
@@ -186,7 +186,7 @@ export async function PATCH(req: Request, context: any) {
     // ========================================================
 
     const { data: oldAdminRequest } = await supabase
-      .from("nv_admin.service_requests")
+      .schema("nv_admin").from("service_requests")
       .select("*")
       .eq("id", id)
       .maybeSingle();
@@ -197,6 +197,9 @@ export async function PATCH(req: Request, context: any) {
     // ========================================================
 
     if (oldAdminRequest) {
+      if (oldAdminRequest.archived_at && role !== 'admin') {
+        return NextResponse.json({ error: 'Archived requests require admin access.' }, { status: 403 });
+      }
       const adminPayload: Record<string, string> = {};
 
       if (hasStatus) {
@@ -213,7 +216,7 @@ export async function PATCH(req: Request, context: any) {
         data: updatedAdminRequest,
         error: adminUpdateError,
       } = await supabase
-        .from("nv_admin.service_requests")
+        .schema("nv_admin").from("service_requests")
         .update(adminPayload)
         .eq("id", id)
         .select()
@@ -321,7 +324,7 @@ export async function PATCH(req: Request, context: any) {
     } = await supabase
       .from("service_requests")
       .select(
-        "id, request_code, status, priority"
+        "id, request_code, status, priority, archived_at"
       )
       .eq("id", id)
       .single();
@@ -343,6 +346,9 @@ export async function PATCH(req: Request, context: any) {
     // 10. PUBLIC UPDATE PAYLOAD
     // ========================================================
 
+    if (oldRequest.archived_at && role !== 'admin') {
+      return NextResponse.json({ error: 'Archived requests require admin access.' }, { status: 403 });
+    }
     const publicPayload: Record<string, string> = {};
 
     if (hasStatus) {
@@ -512,13 +518,17 @@ export async function GET(
 
     // Check nv_admin first
     const { data: adminData } = await supabase
-      .from("nv_admin.service_requests")
+      .schema("nv_admin").from("service_requests")
       .select("*")
       .eq("id", id)
       .maybeSingle();
 
 
     if (adminData) {
+      if (adminData.archived_at) {
+        const auth = await requireStaff();
+        if (auth.response) return auth.response;
+      }
       return NextResponse.json(adminData);
     }
 
@@ -546,6 +556,10 @@ export async function GET(
     }
 
 
+    if (publicData.archived_at) {
+      const auth = await requireStaff();
+      if (auth.response) return auth.response;
+    }
     return NextResponse.json(publicData);
 
   } catch (err: unknown) {

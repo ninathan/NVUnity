@@ -1,3 +1,4 @@
+import { checkStaffSession } from '@/lib/auth/sessionTimeout';
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -70,6 +71,11 @@ export async function proxy(request: NextRequest) {
         if (staffError || !staff || staff.status !== "Active") return denied(403);
         if (staff.role !== "Admin" && staff.role !== "Security") return denied(403);
 
+        const sessionState = await checkStaffSession(supabase);
+        if (sessionState.status !== 200) {
+            if (sessionState.status === 503) return finish(NextResponse.json({ error: sessionState.error }, { status: 503 }));
+            return denied(401, LOGIN + '?reason=timeout');
+        }
         const expectedRole = isSecurity ? "Security" : "Admin";
         if (!isCancellationApi && staff.role !== expectedRole) {
             return denied(403, staff.role === "Admin" ? "/AdminPage/AdminDashboard" : "/SecurityPage/SecurityDashboard");
