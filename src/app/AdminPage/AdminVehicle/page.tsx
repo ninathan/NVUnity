@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ServiceRequestRetention } from "@/components/ServiceRequestRetention";
+import { VehicleLogRetention, type VehicleLogRetentionFields } from "@/components/VehicleLogRetention";
 import { CalendarClock, Car, Database, Radio, RefreshCw, Search, UserRoundPlus } from "lucide-react";
 import { Sidebar } from "@/components/sideBarAd";
 
@@ -8,7 +10,7 @@ const LOGS_PER_PAGE = 10;
 
 type ResidentType = "Resident" | "Visitor";
 
-type PlateLogRecord = {
+type PlateLogRecord = VehicleLogRetentionFields & {
     id: string;
     plate_number: string;
     plate_type: string | null;
@@ -62,6 +64,8 @@ export default function VehicleMonitoringPage() {
     const [searchQuery, setSearchQuery] = useState("");
     const [logsPage, setLogsPage] = useState(1);
     const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+    const [archiveView, setArchiveView] = useState(false);
+    const loadSequence = useRef({ value: 0 });
     const [formState, setFormState] = useState({
         fullName: "",
         residentType: "Resident" as ResidentType,
@@ -70,37 +74,41 @@ export default function VehicleMonitoringPage() {
         notes: "",
     });
 
-    const loadData = async () => {
-        setLoading(true);
-        setError("");
+    const loadData = useCallback(async () => {
+        const sequence = ++loadSequence.current.value;
 
         try {
-            const response = await fetch("/api/vehicle-monitoring", { cache: "no-store" });
+            const response = await fetch(`/api/vehicle-monitoring?archived=${archiveView}`, { cache: "no-store" });
             const payload = await response.json();
 
             if (!response.ok) {
                 throw new Error(payload.error || "Unable to load vehicle monitoring data.");
             }
 
-            setLogs((payload.logs ?? []) as PlateLogRecord[]);
-            setRegistry((payload.registry ?? []) as PlateRegistryRecord[]);
+            if (sequence === loadSequence.current.value) {
+                setLogs((payload.logs ?? []) as PlateLogRecord[]);
+                setRegistry((payload.registry ?? []) as PlateRegistryRecord[]);
+                setError('');
+            }
         } catch (fetchError) {
             const message = fetchError instanceof Error ? fetchError.message : "Unable to load vehicle monitoring data.";
-            setError(message);
+            if (sequence === loadSequence.current.value) setError(message);
         } finally {
-            setLoading(false);
+            if (sequence === loadSequence.current.value) setLoading(false);
         }
-    };
+    }, [archiveView]);
 
     useEffect(() => {
+        const sequenceState = loadSequence.current;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- State updates follow asynchronous fetch completion.
         void loadData();
 
         const interval = window.setInterval(() => {
             void loadData();
         }, 15000);
 
-        return () => window.clearInterval(interval);
-    }, []);
+        return () => { window.clearInterval(interval); sequenceState.value++; };
+    }, [loadData]);
 
     const filteredLogs = useMemo(() => {
         const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -219,6 +227,10 @@ export default function VehicleMonitoringPage() {
                     </div>
                 </div>
 
+                <ServiceRequestRetention module="vehicle-monitoring" archived={archiveView} onViewChange={value => {
+                    if (value === archiveView) return;
+                    setArchiveView(value); setLogs([]); setLogsPage(1); setLoading(true);
+                }} />
                 <section className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
                     <div className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
                         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -251,18 +263,19 @@ export default function VehicleMonitoringPage() {
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Timestamp</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Camera</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Match</th>
+                                        <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Retention</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#F1F5F9]">
                                     {loading ? (
                                         <tr>
-                                            <td colSpan={5} className="py-12 text-center text-sm text-[#94A3B8]">
+                                            <td colSpan={6} className="py-12 text-center text-sm text-[#94A3B8]">
                                                 Loading vehicle logs...
                                             </td>
                                         </tr>
                                     ) : error ? (
                                         <tr>
-                                            <td colSpan={5} className="py-12 text-center text-sm text-red-600">
+                                            <td colSpan={6} className="py-12 text-center text-sm text-red-600">
                                                 {error}
                                             </td>
                                         </tr>
@@ -271,14 +284,17 @@ export default function VehicleMonitoringPage() {
                                             <tr key={log.id} className="transition-colors hover:bg-[#F8FAFC]/80">
                                                 <td className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">
                                                     {log.image_url && !brokenImages[log.id] ? (
-                                                        <div className="h-16 w-24 overflow-hidden rounded-lg border border-[#E2E8F0] bg-slate-100">
+                                                        <a href={log.image_url} target="_blank" rel="noopener noreferrer" aria-label={`Open full vehicle image for ${log.plate_number} in a new tab`} className="group block w-24 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-600">
+                                                            <div className="h-16 overflow-hidden rounded-lg border border-[#E2E8F0] bg-slate-100">
                                                             <img
                                                                 src={log.image_url}
                                                                 alt={`${log.plate_number} snapshot`}
-                                                                className="block h-full w-full object-cover"
+                                                                className="block h-full w-full cursor-zoom-in object-cover transition group-hover:opacity-90"
                                                                 onError={() => setBrokenImages((current) => ({ ...current, [log.id]: true }))}
                                                             />
-                                                        </div>
+                                                            </div>
+                                                            <span className="mt-1 block text-xs font-semibold text-teal-700">View full image ↗</span>
+                                                        </a>
                                                     ) : (
                                                         <div className="flex h-16 w-24 items-center justify-center rounded-lg border border-dashed border-[#E2E8F0] bg-slate-50 text-slate-400">
                                                             <Car className="h-5 w-5" />
@@ -301,11 +317,14 @@ export default function VehicleMonitoringPage() {
                                                         <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">Unregistered</span>
                                                     )}
                                                 </td>
+                                                <td className="px-6 py-4"><VehicleLogRetention log={log} onChange={fields => {
+                                                    setLogs(current => current.map(item => item.id === fields.id ? { ...item, ...fields } : item));
+                                                }} /></td>
                                             </tr>
                                         ))
                                     ) : (
                                         <tr>
-                                            <td colSpan={5} className="py-12 text-center text-sm font-medium text-[#94A3B8]">
+                                            <td colSpan={6} className="py-12 text-center text-sm font-medium text-[#94A3B8]">
                                                 No matching vehicle logs found.
                                             </td>
                                         </tr>

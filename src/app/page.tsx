@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Html5QrcodeScanner } from "html5-qrcode";
+import ReservationQrScanner from "@/components/ReservationQrScanner";
+import { validateReservationName, validateReservationPhone } from "@/lib/reservationValidation";
 import QRCode from "react-qr-code";
 import {
   ArrowLeft,
@@ -340,12 +341,12 @@ export default function KioskPage() {
   useEffect(() => {
     const refresh = () => { if (document.visibilityState !== "hidden") void loadReservations(); };
     const timeoutId = window.setTimeout(refresh, 0);
-    const interval = window.setInterval(refresh, 5000);
+    // const interval = window.setInterval(refresh, 5000);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearTimeout(timeoutId);
-      window.clearInterval(interval);
+      // window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
       reservationLoadId.current++;
@@ -435,6 +436,14 @@ export default function KioskPage() {
 
   const handleSubmitReservation = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const contactError = validateReservationName(formState.fullName) || validateReservationPhone(formState.phone);
+    if (contactError) {
+      setReservationError(contactError);
+      const fieldName = validateReservationName(formState.fullName) ? "fullName" : "phone";
+      const field = event.currentTarget.elements.namedItem(fieldName);
+      if (field instanceof HTMLInputElement) field.focus();
+      return;
+    }
     setReservationError("");
 
     if (isPastDate(selectedDate)) {
@@ -565,7 +574,10 @@ export default function KioskPage() {
           setValidationScannerActive={setValidationScannerActive}
           setValidationMessage={setValidationMessage}
           setValidationResult={setValidationResult}
-          onBack={() => setStep("welcome")}
+          onBack={() => {
+            setValidationScannerActive(false);
+            setStep("welcome");
+          }}
           onValidate={validateReservationCode}
         />
       )}
@@ -667,36 +679,6 @@ function ValidateReservationStep({
   onBack: () => void;
   onValidate: (inputValue: string) => Promise<void>;
 }) {
-  useEffect(() => {
-    if (!validationScannerActive) {
-      return;
-    }
-
-    const scanner = new Html5QrcodeScanner(
-      "reservation-qr-scanner",
-      {
-        fps: 10,
-        qrbox: { width: 240, height: 240 },
-        rememberLastUsedCamera: true,
-      },
-      false,
-    );
-
-    scanner.render(
-      (decodedText) => {
-        setValidationCode(decodedText);
-        setValidationScannerActive(false);
-        scanner.clear().catch(() => undefined);
-        void onValidate(decodedText);
-      },
-      () => undefined,
-    );
-
-    return () => {
-      scanner.clear().catch(() => undefined);
-    };
-  }, [onValidate, setValidationCode, setValidationScannerActive, validationScannerActive]);
-
   return (
     <div className="h-full w-full overflow-y-auto px-6 py-8 sm:px-10 sm:py-12">
       <div className="mx-auto max-w-5xl space-y-6">
@@ -725,22 +707,17 @@ function ValidateReservationStep({
 
           <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1fr]">
             <div className="space-y-4 rounded-[2rem] border border-white/10 bg-white/5 p-5">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-white">QR Scanner</h2>
-                <button
-                  type="button"
-                  onClick={() => setValidationScannerActive((current) => !current)}
-                  className="rounded-full bg-[#00C4A7] px-4 py-2 text-sm font-bold text-[#0B1F3A] transition hover:bg-[#00b398]"
-                >
-                  {validationScannerActive ? "Stop Scanner" : "Start Scanner"}
-                </button>
-              </div>
-
-              <div id="reservation-qr-scanner" className="min-h-[320px] overflow-hidden rounded-[1.5rem] border border-white/10 bg-slate-950/40" />
-
+              <ReservationQrScanner
+                active={validationScannerActive}
+                onActiveChange={setValidationScannerActive}
+                onScan={onValidate}
+                disabled={validationLoading}
+              />
               <div className="space-y-3">
-                <label className="text-sm font-semibold text-slate-200">Reservation code or QR payload</label>
+                <label htmlFor="reservation-validation-code" className="text-sm font-semibold text-slate-200">Reservation code or QR payload</label>
                 <input
+                  id="reservation-validation-code"
+                  name="reservationCode"
                   value={validationCode}
                   onChange={(event) => setValidationCode(event.target.value)}
                   type="text"
@@ -750,6 +727,7 @@ function ValidateReservationStep({
                 <div className="flex flex-wrap gap-3">
                   <button
                     type="button"
+                    disabled={validationLoading}
                     onClick={() => void onValidate(validationCode)}
                     className="rounded-2xl bg-white px-4 py-3 text-sm font-bold text-[#0B1F3A] transition hover:bg-slate-100"
                   >
@@ -854,6 +832,9 @@ function ReserveFacilitiesStep({
     bookedCount: 0,
     openSlots: generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime).length,
   };
+  const [nameTouched, setNameTouched] = useState(false);
+  const nameError = nameTouched || formState.fullName ? validateReservationName(formState.fullName) : "";
+  const phoneError = validateReservationPhone(formState.phone);
 
   return (
     <div className="h-full w-full flex flex-col lg:flex-row gap-6 p-6 sm:p-10 max-w-7xl mx-auto overflow-y-auto">
@@ -1072,15 +1053,22 @@ function ReserveFacilitiesStep({
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-[#0B1F3A]">Full Name *</label>
+              <label htmlFor="booking-full-name" className="text-sm font-semibold text-[#0B1F3A]">Full Name *</label>
               <input
                 required
+                id="booking-full-name"
+                name="fullName"
+                autoComplete="name"
+                aria-invalid={Boolean(nameError)}
+                aria-describedby={nameError ? "booking-name-error" : undefined}
+                onBlur={() => setNameTouched(true)}
                 value={formState.fullName}
                 onChange={(event) => setFormState((current) => ({ ...current, fullName: event.target.value }))}
                 type="text"
                 placeholder="Juan Dela Cruz"
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
               />
+              {nameError && <p id="booking-name-error" role="alert" className="text-sm text-red-600">{nameError}</p>}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-semibold text-[#0B1F3A]">Email Address *</label>
@@ -1094,14 +1082,21 @@ function ReserveFacilitiesStep({
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-[#0B1F3A]">Phone Number</label>
+              <label htmlFor="booking-phone" className="text-sm font-semibold text-[#0B1F3A]">Phone Number</label>
               <input
+                id="booking-phone"
+                name="phone"
+                autoComplete="tel"
+                inputMode="tel"
+                aria-invalid={Boolean(phoneError)}
+                aria-describedby={phoneError ? "booking-phone-error" : undefined}
                 value={formState.phone}
                 onChange={(event) => setFormState((current) => ({ ...current, phone: event.target.value }))}
                 type="tel"
                 placeholder="09123456789"
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
               />
+              {phoneError && <p id="booking-phone-error" role="alert" className="text-sm text-red-600">{phoneError}</p>}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-semibold text-[#0B1F3A]">Unit / Host Unit</label>
@@ -1124,7 +1119,7 @@ function ReserveFacilitiesStep({
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
               />
             </div>
-            <div className="space-y-2">
+            {/* <div className="space-y-2">
               <label className="text-sm font-semibold text-[#0B1F3A]">Time Slot *</label>
               <select
                 required
@@ -1143,7 +1138,7 @@ function ReserveFacilitiesStep({
                   </option>;
                 })}
               </select>
-            </div>
+            </div> */}
           </div>
 
           <div className="space-y-2">

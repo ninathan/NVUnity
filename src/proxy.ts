@@ -1,3 +1,4 @@
+import { checkStaffSession } from '@/lib/auth/sessionTimeout';
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -28,6 +29,7 @@ export async function proxy(request: NextRequest) {
     const isAdmin = pathname === "/AdminPage" || pathname.startsWith("/AdminPage/");
     const isSecurity = pathname === "/SecurityPage" || pathname.startsWith("/SecurityPage/");
     const isAdminApi = pathname === "/api/admin" || pathname.startsWith("/api/admin/");
+    const isCancellationApi = pathname === "/api/admin/cancellation-requests" || pathname.startsWith("/api/admin/cancellation-requests/");
     if (pathname === LOGIN || pathname === LOGIN + "/" || (!isAdmin && !isSecurity && !isAdminApi)) {
         return response;
     }
@@ -69,9 +71,14 @@ export async function proxy(request: NextRequest) {
         if (staffError || !staff || staff.status !== "Active") return denied(403);
         if (staff.role !== "Admin" && staff.role !== "Security") return denied(403);
 
+        const sessionState = await checkStaffSession(supabase);
+        if (sessionState.status !== 200) {
+            if (sessionState.status === 503) return finish(NextResponse.json({ error: sessionState.error }, { status: 503 }));
+            return denied(401, LOGIN + '?reason=timeout');
+        }
         const expectedRole = isSecurity ? "Security" : "Admin";
-        if (staff.role !== expectedRole) {
-            return denied(403, staff.role === "Admin" ? "/AdminPage/AdminDashboard" : "/SecurityPage/SecurityIncidentRep");
+        if (!isCancellationApi && staff.role !== expectedRole) {
+            return denied(403, staff.role === "Admin" ? "/AdminPage/AdminDashboard" : "/SecurityPage/SecurityDashboard");
         }
         return finish(response);
     } catch (error) {

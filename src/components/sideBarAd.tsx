@@ -48,7 +48,9 @@ const AdminNavItems: NavItem[] = [
 ];
 
 const SecurityNavItems: NavItem[] = [
-    { label: "Incident Reports", href: "/SecurityPage/SecurityIncidentRep", icon: AlertTriangle },
+    { label: "Dashboard", href: "/SecurityPage/SecurityDashboard", icon: LayoutGrid },
+    { label: "Incident Reports", href: "/SecurityPage/SecurityICR", icon: AlertTriangle },
+    { label: "Incident Logs", href: "/SecurityPage/SecurityIncidentRep", icon: AlertTriangle },
     { label: "Facility Usage", href: "/SecurityPage/SecurityFacilities", icon: Activity },
     { label: "Vehicle Monitoring", href: "/SecurityPage/SecurityVehicleMonitoring", icon: Car },
     { label: "Settings", href: "/SecurityPage/SecuritySettings", icon: Settings },

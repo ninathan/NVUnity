@@ -13,6 +13,8 @@ type SendNotificationEmailInput = {
     category?: string;
     metadata?: Record<string, unknown>;
     replyTo?: string;
+    attachments?: Array<{ filename: string; content: Buffer }>;
+    idempotencyKey?: string;
 };
 
 function getResendClient() {
@@ -70,21 +72,24 @@ export async function sendNotificationEmail(input: SendNotificationEmailInput) {
         subject: input.subject,
         html: input.html,
         text: input.text,
+        attachments: input.attachments,
         replyTo: input.replyTo ?? process.env.RESEND_REPLY_TO_EMAIL,
-    });
+    }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);
+
+    if (response.error) throw new Error(response.error.message);
 
     const providerMessageId = response.data?.id ?? null;
 
-    void logNotificationDelivery({
+    try { await logNotificationDelivery({
         recipientEmail: recipients.join(", "),
         subject: input.subject,
         category: input.category,
         metadata: input.metadata,
         status: "sent",
         providerMessageId,
-    }).catch(() => {
+    }); } catch {
         // Notification delivery should not fail because logging failed.
-    });
+    }
 
     return response;
 }

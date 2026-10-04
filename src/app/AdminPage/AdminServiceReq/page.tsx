@@ -1,6 +1,8 @@
 "use client";
 
 import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
+import CancellationReasonModal from "@/components/CancellationReasonModal";
+import { ServiceRequestRetention } from "@/components/ServiceRequestRetention";
 
 import React from 'react'
 import { useState, useEffect } from 'react'
@@ -10,11 +12,17 @@ import { Sidebar } from '@/components/sideBarAd';
 import { searchBar as Searchbar } from '@/components/searchBar';
 
 interface ServiceRequest {
+    source?: 'public' | 'nv_admin';
+    closed_at?: string | null;
+    retention_expires_at?: string | null;
+    archived_at?: string | null;
+    retention_hold?: boolean;
     id: string;
     request_code?: string;
     request_type?: string;
     resident_name?: string;
     status: "In-Progress" | "Pending" | "Completed" | "Approved" | "Cancelled";
+    cancellation_reason?: string | null;
     unit_number?: string;
     priority?: "Low" | "Medium" | "High";
     created_at?: string;
@@ -81,13 +89,18 @@ const page = () => {
     const [loading, setLoading] = useState(true);
     const [statusFilter, setStatusFilter] = useState<string | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
+    const [pendingCancellation, setPendingCancellation] = useState<ServiceRequest | null>(null);
+    const [cancellationError, setCancellationError] = useState("");
+    const [savingCancellation, setSavingCancellation] = useState(false);
+    const [archiveView, setArchiveView] = useState(false);
+    const [savingHold, setSavingHold] = useState(false);
 
     useEffect(() => {
         let mounted = true;
         const load = async () => {
             setLoading(true);
             try {
-                const res = await fetch('/api/service-requests');
+                const res = await fetch(`/api/service-requests?archived=${archiveView}`);
                 const data = await res.json();
                 // Accept either an array or a supabase-like { data, error } wrapper
                 let items = [];
@@ -114,11 +127,11 @@ const page = () => {
             mounted = false;
             window.clearInterval(interval);
         };
-    }, []);
+    }, [archiveView]);
 
     useEffect(() => {
         setCurrentPage(1);
-    }, [searchQuery, statusFilter]);
+    }, [searchQuery, statusFilter, archiveView]);
 
     const filteredRequests = Array.isArray(requests) ? requests.filter((request) => {
         const requestStatus = normalizeStatus(request.status);
@@ -140,23 +153,32 @@ const page = () => {
         setCurrentPage(safeCurrentPage);
     }
 
-    const updateStatus = async (id: string, newStatus: string) => {
+    const updateStatus = async (id: string, newStatus: string, reason?: string) => {
         const prev = requests;
-        setRequests((r) => r.map(item => item.id === id ? { ...item, status: newStatus as any } : item));
+        if (newStatus === "Cancelled") setSavingCancellation(true);
+        else setRequests((r) => r.map(item => item.id === id ? { ...item, status: newStatus as any } : item));
         try {
             const res = await fetch(`/api/service-requests/${id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: newStatus })
+                body: JSON.stringify({ status: newStatus, cancellation_reason: reason })
             });
             if (!res.ok) {
                 const err = await res.json();
                 throw new Error(err?.error || 'Failed to update status');
             }
+            const updated = await res.json();
+            setRequests(current => current.map(item => item.id === id ? { ...item, status: normalizeStatus(updated.status) as ServiceRequest["status"], cancellation_reason: updated.cancellation_reason ?? item.cancellation_reason } : item));
+            setSelectedRequest(current => current?.id === id ? { ...current, status: normalizeStatus(updated.status) as ServiceRequest["status"], cancellation_reason: updated.cancellation_reason ?? current.cancellation_reason } : current);
+            setPendingCancellation(null);
+            setCancellationError("");
         } catch (e) {
             console.error(e);
             setRequests(prev);
-            alert('Failed to update status');
+            if (newStatus === "Cancelled") setCancellationError(e instanceof Error ? e.message : 'Failed to cancel request');
+            else alert('Failed to update status');
+        } finally {
+            setSavingCancellation(false);
         }
     }
     // Update the priority of a service request
@@ -227,10 +249,13 @@ const page = () => {
                         </button>
                     </div> */}
                 </div>
+                <ServiceRequestRetention archived={archiveView} onViewChange={value => {
+                    setArchiveView(value); setRequests([]); setSelectedRequest(null);
+                }} />
                 {/* Details modal */}
                 {selectedRequest && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setSelectedRequest(null)}>
-                        <div className="bg-white rounded-lg max-w-3xl w-full p-6" onClick={(e) => e.stopPropagation()}>
+                        <div className="max-h-[90vh] overflow-y-auto bg-white rounded-lg max-w-3xl w-full p-6" onClick={(e) => e.stopPropagation()}>
                             <div className="flex justify-between items-start">
                                 <div>
                                     <h2 className="text-xl font-bold text-black">{selectedRequest.request_code || selectedRequest.id}</h2>
@@ -244,6 +269,30 @@ const page = () => {
                                     <p className="text-sm text-gray-600 mt-1"><strong>Unit:</strong> {selectedRequest.unit_number || '—'}</p>
                                     <p className="text-sm text-gray-600 mt-1"><strong>Priority:</strong> {selectedRequest.priority || 'Medium'}</p>
                                     <p className="text-sm text-gray-600 mt-1"><strong>Status:</strong> {formatStatus(selectedRequest.status)}</p>
+                                    <p className="text-sm text-gray-600 mt-1"><strong>Archive date:</strong> {selectedRequest.archived_at
+                                        ? new Date(selectedRequest.archived_at).toLocaleDateString()
+                                        : selectedRequest.retention_hold ? 'On hold'
+                                        : selectedRequest.retention_expires_at ? new Date(selectedRequest.retention_expires_at).toLocaleDateString()
+                                        : 'Not scheduled'}</p>
+                                    <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
+                                        <input type="checkbox" checked={Boolean(selectedRequest.retention_hold)} disabled={savingHold}
+                                            onChange={async event => {
+                                                const request = selectedRequest;
+                                                setSavingHold(true);
+                                                try {
+                                                    const response = await fetch('/api/service-requests/retention', {
+                                                        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                                                        body: JSON.stringify({ id: request.id, source: request.source, retention_hold: event.target.checked }),
+                                                    });
+                                                    const data = await response.json();
+                                                    if (!response.ok) throw new Error(data.error);
+                                                    setRequests(current => current.map(item => item.id === request.id && item.source === request.source ? { ...item, ...data } : item));
+                                                    setSelectedRequest(current => current?.id === request.id && current.source === request.source ? { ...current, ...data } : current);
+                                                } catch (error) { alert(error instanceof Error ? error.message : 'Could not update hold.'); }
+                                                finally { setSavingHold(false); }
+                                            }} />
+                                        Hold automatic archiving
+                                    </label>
                                 </div>
                                 <div>
                                     <p className="text-sm text-gray-600"><strong>Submitted:</strong> {new Date(selectedRequest.created_at || '').toLocaleString()}</p>
@@ -254,14 +303,29 @@ const page = () => {
                                 <h3 className="font-semibold text-black">Description</h3>
                                 <p className="text-sm text-gray-700 mt-1">{selectedRequest.description || 'No description provided.'}</p>
                             </div>
+                            {normalizeStatus(selectedRequest.status) === "Cancelled" && selectedRequest.cancellation_reason && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800"><strong>Cancellation reason:</strong> {selectedRequest.cancellation_reason}</p>}
+                            {normalizeStatus(selectedRequest.status) !== "Cancelled" && <button type="button" onClick={() => { setPendingCancellation(selectedRequest); setCancellationError(""); }} disabled={savingCancellation} className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">Cancel service request</button>}
+                            <div className="mt-4"><CancellationRequestsPanel type="request" targetId={selectedRequest.id} onReviewed={request => {
+                                if (request.status !== "Approved") return;
+                                setRequests(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : item));
+                                setSelectedRequest(current => current?.id === request.target_id ? { ...current, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : current);
+                            }} /></div>
 
                             {selectedRequest.photos && selectedRequest.photos.length > 0 && (
                                 <div className="mt-4">
                                     <h3 className="font-semibold text-black">Photos</h3>
                                     <div className="mt-2 grid grid-cols-3 gap-2">
-                                        {selectedRequest.photos.map((p: any, i: number) => (
-                                            <img key={i} src={typeof p === 'string' ? p : (p.url || p.path || '')} alt={`photo-${i}`} className="w-full h-28 object-cover rounded-md border" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
-                                        ))}
+                                        {selectedRequest.photos.map((photo: unknown, index: number) => {
+                                            const entry = photo && typeof photo === "object" ? photo as Record<string, unknown> : null;
+                                            const source = typeof photo === "string" ? photo : entry?.url || entry?.path;
+                                            if (typeof source !== "string" || !source) return null;
+                                            return (
+                                                <a key={`${source}-${index}`} href={source} target="_blank" rel="noopener noreferrer" aria-label={`Open service request photo ${index + 1} in a new tab`} className="group block rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-600">
+                                                    <img src={source} alt={`Service request photo ${index + 1}`} className="h-28 w-full cursor-zoom-in rounded-md border object-cover transition group-hover:opacity-90" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+                                                    <span className="mt-1 block text-xs font-semibold text-teal-700">View full image ↗</span>
+                                                </a>
+                                            );
+                                        })}
                                     </div>
                                 </div>
                             )}
@@ -269,10 +333,12 @@ const page = () => {
                     </div>
                 )}
 
+                {pendingCancellation && <CancellationReasonModal reference={pendingCancellation.request_code || pendingCancellation.id} saving={savingCancellation} error={cancellationError} onClose={() => setPendingCancellation(null)} onConfirm={reason => void updateStatus(pendingCancellation.id, "Cancelled", reason)} />}
+
                 <CancellationRequestsPanel type="request" onReviewed={request => {
                     if (request.status !== "Approved") return;
-                    setRequests(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled" } : item));
-                    setSelectedRequest(current => current?.id === request.target_id ? { ...current, status: "Cancelled" } : current);
+                    setRequests(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : item));
+                    setSelectedRequest(current => current?.id === request.target_id ? { ...current, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : current);
                 }} />
 
                 <section className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
@@ -354,7 +420,10 @@ const page = () => {
                                                             <select
                                                                 onClick={(e) => e.stopPropagation()}
                                                                 value={currentStatus}
-                                                                onChange={(e) => updateStatus(request.id, e.target.value)}
+                                                                onChange={(e) => {
+                                                                    if (e.target.value === "Cancelled" && normalizeStatus(request.status) !== "Cancelled") { setPendingCancellation(request); setCancellationError(""); }
+                                                                    else if (e.target.value !== normalizeStatus(request.status)) void updateStatus(request.id, e.target.value);
+                                                                }}
                                                                 className="rounded-full border px-3 py-1 text-xs font-bold outline-none cursor-pointer"
                                                                 style={{
                                                                     backgroundColor: style.bg,
@@ -362,10 +431,10 @@ const page = () => {
                                                                     borderColor: style.border,
                                                                 }}
                                                             >
+                                                                <option value="Approved">Approved</option>
                                                                 <option value="Pending">Pending</option>
                                                                 <option value="In-Progress">In-Progress</option>
                                                                 <option value="Completed">Completed</option>
-                                                                <option value="Approved">Approved</option>
                                                                 <option value="Cancelled">Cancelled</option>
                                                             </select>
                                                         </div>
