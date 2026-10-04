@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { requireStaff } from "@/lib/auth/staff";
 
 type PlateLogRecord = {
+    retention_expires_at: string | null;
+    retention_hold: boolean;
+    archived_at: string | null;
     id: string;
     plate_number: string;
     plate_type: string | null;
@@ -29,8 +33,13 @@ function normalizePlate(value: string) {
 
 export async function GET(request: NextRequest) {
     try {
-        const supabase = createSupabaseAdminClient();
         const searchParams = request.nextUrl.searchParams;
+        const archived = searchParams.get('archived') === 'true';
+        if (archived) {
+            const access = await requireStaff();
+            if (access.response) return access.response;
+        }
+        const supabase = createSupabaseAdminClient();
         const query = searchParams.get("query")?.trim().toLowerCase() ?? "";
         const from = searchParams.get("from");
         const to = searchParams.get("to");
@@ -39,8 +48,9 @@ export async function GET(request: NextRequest) {
 
         let plateLogsQuery = supabase
             .from("plate_logs")
-            .select("id, plate_number, plate_type, confidence, detected_at, camera_name, image_url, status")
+            .select("id, plate_number, plate_type, confidence, detected_at, camera_name, image_url, status, retention_expires_at, retention_hold, archived_at")
             .order("detected_at", { ascending: false });
+        plateLogsQuery = archived ? plateLogsQuery.not('archived_at', 'is', null) : plateLogsQuery.is('archived_at', null);
 
         if (fromDate && !Number.isNaN(fromDate.getTime())) {
             plateLogsQuery = plateLogsQuery.gte("detected_at", fromDate.toISOString());
@@ -75,6 +85,7 @@ export async function GET(request: NextRequest) {
 
             return {
                 ...(log as PlateLogRecord),
+                id: String(log.id),
                 matched_owner: registryEntry
                     ? {
                         full_name: registryEntry.full_name,

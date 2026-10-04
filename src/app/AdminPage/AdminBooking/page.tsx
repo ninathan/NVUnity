@@ -1,14 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Funnel, RefreshCw, Search } from "lucide-react";
-import { Sidebar } from "@/components/sideBar";
+import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
+import CancellationReasonModal from "@/components/CancellationReasonModal";
+import VisitorPaymentForm from "@/components/VisitorPaymentForm";
+import BookingCalendar from "@/components/BookingCalendar";
+import { ServiceRequestRetention } from "@/components/ServiceRequestRetention";
+import { BookingRetentionDetails, type BookingRetentionFields } from "@/components/BookingRetentionDetails";
+import { isVisitorFullyPaid, visitorPaymentStatus, recordedBookingRevenue } from "@/lib/visitorPayment";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Funnel, RefreshCw, Search } from "lucide-react";
+import { Sidebar } from "@/components/sideBarAd";
 import { InfoCard } from "@/components/infoCard";
 
 type ReservationType = "Resident" | "Visitor";
 type ReservationStatus = "Pending" | "Confirmed" | "Cancelled";
 
-type ReservationRecord = {
+type ReservationRecord = BookingRetentionFields & {
     id: string;
     reservation_code: string;
     reservation_type: ReservationType;
@@ -24,6 +32,7 @@ type ReservationRecord = {
     total_price: number;
     purpose: string;
     status: ReservationStatus;
+    cancellation_reason: string | null;
     qr_payload: string;
     created_at: string;
     payment_method: string | null;
@@ -61,23 +70,37 @@ export default function AdminBookingPage() {
     const [error, setError] = useState("");
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState<ReservationStatus | "All">("All");
+    const [dateSort, setDateSort] = useState<"asc" | "desc">("asc");
     const [selectedReservation, setSelectedReservation] = useState<ReservationRecord | null>(null);
+    const [detailsError, setDetailsError] = useState<{ code: string; message: string } | null>(null);
     const [proofLoading, setProofLoading] = useState(false);
     const [proofError, setProofError] = useState("");
     const [currentPage, setCurrentPage] = useState(1);
+    const [pendingCancellation, setPendingCancellation] = useState<ReservationRecord | null>(null);
+    const [cancellationError, setCancellationError] = useState("");
+    const [archiveView, setArchiveView] = useState(false);
+    const loadSequence = useRef({ value: 0 });
 
     const statusOptions: ReservationStatus[] = ["Pending", "Confirmed", "Cancelled"];
     const pageSize = 10;
 
     const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-    const updateReservationStatus = async (reservationCode: string, status: ReservationStatus) => {
+    const updateReservationStatus = async (reservationCode: string, status: ReservationStatus, reason?: string) => {
+        const booking = reservations.find(item => item.reservation_code === reservationCode);
+        setDetailsError(null);
+        if (status === "Confirmed" && booking?.reservation_type === "Visitor" && !isVisitorFullyPaid(booking.downpayment_amount, booking.total_price)) {
+            setSelectedReservation(booking);
+            setDetailsError({ code: reservationCode, message: `Cannot confirm this booking yet. Record the full payment of ${formatCurrency(booking.total_price)} below, then confirm the booking.` });
+            return;
+        }
         setUpdatingId(reservationCode);
+        setCancellationError("");
         try {
             const response = await fetch(`/api/reservations/${reservationCode}/status`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status }),
+                body: JSON.stringify({ status, cancellation_reason: reason }),
             });
 
             const payload = await response.json();
@@ -88,48 +111,59 @@ export default function AdminBookingPage() {
             setReservations((prev) =>
                 prev.map((r) =>
                     r.reservation_code === reservationCode
-                        ? { ...r, status: payload.reservation.status as ReservationStatus }
+                        ? { ...r, ...payload.reservation }
                         : r
                 ),
             );
+            setSelectedReservation(current => current?.reservation_code === reservationCode ? { ...current, ...payload.reservation } : current);
+            setPendingCancellation(null);
         } catch (err) {
             const message = err instanceof Error ? err.message : "Unable to update status.";
-            setError(message);
+            if (status === "Cancelled") {
+                setCancellationError(message);
+            } else {
+                if (booking) setSelectedReservation(current => current?.reservation_code === reservationCode ? current : booking);
+                setDetailsError({ code: reservationCode, message });
+            }
         } finally {
             setUpdatingId(null);
         }
     };
 
-    const loadReservations = async () => {
-        setLoading(true);
-        setError("");
+    const loadReservations = useCallback(async () => {
+        const sequence = ++loadSequence.current.value;
 
         try {
-            const response = await fetch("/api/reservations", { cache: "no-store" });
+            const response = await fetch(`/api/reservations?archived=${archiveView}`, { cache: "no-store" });
             const payload = await response.json();
 
             if (!response.ok) {
                 throw new Error(payload.error || "Unable to load bookings.");
             }
 
-            setReservations((payload.reservations ?? []) as ReservationRecord[]);
+            if (sequence === loadSequence.current.value) {
+                setReservations((payload.reservations ?? []) as ReservationRecord[]);
+                setError('');
+            }
         } catch (fetchError) {
             const message = fetchError instanceof Error ? fetchError.message : "Unable to load bookings.";
-            setError(message);
+            if (sequence === loadSequence.current.value) setError(message);
         } finally {
-            setLoading(false);
+            if (sequence === loadSequence.current.value) setLoading(false);
         }
-    };
+    }, [archiveView]);
 
     useEffect(() => {
+        const sequenceState = loadSequence.current;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- The loader sets state after asynchronous fetch completion.
         void loadReservations();
 
         const interval = window.setInterval(() => {
             void loadReservations();
         }, 15000);
 
-        return () => window.clearInterval(interval);
-    }, []);
+        return () => { window.clearInterval(interval); sequenceState.value++; };
+    }, [loadReservations]);
 
     const filteredReservations = useMemo(() => {
         const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -160,30 +194,15 @@ export default function AdminBookingPage() {
                     .some((value) => value.includes(normalizedQuery));
             })
             .sort((left, right) => {
-                const today = new Date();
-                today.setHours(0, 0, 0, 0);
-
-                const leftDate = new Date(`${left.reservation_date}T00:00:00`);
-                const rightDate = new Date(`${right.reservation_date}T00:00:00`);
-                const leftIsPast = leftDate < today;
-                const rightIsPast = rightDate < today;
-
-                if (leftIsPast !== rightIsPast) {
-                    return Number(leftIsPast) - Number(rightIsPast);
-                }
-
-                const leftStamp = new Date(`${left.reservation_date}T${left.reservation_time || "00:00"}:00`).getTime();
-                const rightStamp = new Date(`${right.reservation_date}T${right.reservation_time || "00:00"}:00`).getTime();
-
-                return leftStamp - rightStamp;
+                const dateOrder = left.reservation_date.localeCompare(right.reservation_date);
+                const timeOrder = (left.reservation_time || "00:00").localeCompare(right.reservation_time || "00:00");
+                return (dateOrder || timeOrder) * (dateSort === "asc" ? 1 : -1);
             });
-    }, [reservations, searchQuery, statusFilter]);
+    }, [reservations, searchQuery, statusFilter, dateSort]);
 
     const totalPages = Math.max(1, Math.ceil(filteredReservations.length / pageSize));
 
-    useEffect(() => {
-        setCurrentPage((page) => Math.min(page, totalPages));
-    }, [totalPages]);
+    if (currentPage > totalPages) setCurrentPage(totalPages);
 
     const paginatedReservations = useMemo(() => {
         const start = (currentPage - 1) * pageSize;
@@ -206,7 +225,7 @@ export default function AdminBookingPage() {
     }, [reservations]);
 
     const totalRevenue = useMemo(() => {
-        return reservations.reduce((sum, reservation) => sum + reservation.total_price, 0);
+        return recordedBookingRevenue(reservations);
     }, [reservations]);
 
     const openProofOfPayment = async (reservation: ReservationRecord) => {
@@ -253,7 +272,7 @@ export default function AdminBookingPage() {
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div>
                         <h1 className="text-4xl font-bold text-[#0B1F3A]">Facility Bookings</h1>
-                        <p className="mt-2 text-sm text-slate-500">Live reservations from the kiosk and validation flow.</p>
+                        <p className="mt-2 text-xl text-slate-500">Live reservations from the kiosk and validation flow.</p>
                     </div>
 
                     <button
@@ -295,7 +314,7 @@ export default function AdminBookingPage() {
                         className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
                         title="Revenue"
                         value={formatCurrency(totalRevenue)}
-                        subtext="Total value across reservations"
+                        subtext="Recorded payments on non-cancelled bookings"
                     />
                     <InfoCard
                         className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
@@ -303,14 +322,32 @@ export default function AdminBookingPage() {
                         value={mostBookedFacility}
                         subtext="Facility with the highest booking count"
                     />
-                    <InfoCard
+                    <BookingCalendar reservations={reservations} loading={loading} error={error} onOpenBooking={id => {
+                        const booking = reservations.find(item => item.id === id);
+                        if (!booking) return;
+                        setDetailsError(null);
+                        setProofError("");
+                        setSelectedReservation(booking);
+
+                    }} />
+                    {/* <InfoCard
                         className="border border-[#E2E8F0] bg-[#F3F4F6] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]"
                         title="Search Results"
                         value={filteredReservations.length}
                         subtext="Bookings matching current filters"
-                    />
+                    /> */}
                 </div>
-                
+
+
+                <ServiceRequestRetention module="reservations" archived={archiveView} onViewChange={value => {
+                    if (value === archiveView) return;
+                    setArchiveView(value); setReservations([]); setSelectedReservation(null); setCurrentPage(1); setLoading(true);
+                }} />
+                <CancellationRequestsPanel type="booking" onReviewed={request => {
+                    if (request.status !== "Approved") return;
+                    setReservations(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : item));
+                    setSelectedReservation(current => current?.id === request.target_id ? { ...current, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : current);
+                }} />
 
                 <section className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
                     {/* top */}
@@ -358,7 +395,20 @@ export default function AdminBookingPage() {
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Facility</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Reservee</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Unit</th>
-                                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Date</th>
+                                    <th aria-sort={dateSort === "asc" ? "ascending" : "descending"} className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setDateSort(current => current === "asc" ? "desc" : "asc");
+                                                setCurrentPage(1);
+                                            }}
+                                            aria-label={`Reservation date: ${dateSort === "asc" ? "earliest" : "latest"} first. Sort ${dateSort === "asc" ? "latest" : "earliest"} first`}
+                                            className="inline-flex items-center gap-2 rounded uppercase tracking-wider hover:text-[#0B1F3A] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#00C4A7]"
+                                        >
+                                            Date
+                                            {dateSort === "asc" ? <ArrowUp aria-hidden="true" className="h-4 w-4" /> : <ArrowDown aria-hidden="true" className="h-4 w-4" />}
+                                        </button>
+                                    </th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Time</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Rate</th>
                                     <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Total</th>
@@ -382,7 +432,7 @@ export default function AdminBookingPage() {
                                     paginatedReservations.map((reservation) => (
                                         <tr
                                             key={reservation.id}
-                                            onClick={() => setSelectedReservation(reservation)}
+                                            onClick={() => { setDetailsError(null); setProofError(""); setSelectedReservation(reservation); }}
                                             className="cursor-pointer transition-colors hover:bg-[#F8FAFC]/80"
                                         >
                                             <td className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">{reservation.reservation_code}</td>
@@ -396,10 +446,13 @@ export default function AdminBookingPage() {
                                             <td className="px-6 py-4 text-sm font-medium text-[#64748B]" onClick={(event) => event.stopPropagation()}>
                                                 <select
                                                     value={reservation.status}
-                                                    disabled={updatingId === reservation.id}
-                                                    onChange={(e) =>
-                                                        void updateReservationStatus(reservation.reservation_code, e.target.value as ReservationStatus)
-                                                    }
+                                                    disabled={updatingId === reservation.reservation_code}
+                                                    onChange={(e) => {
+                                                        const nextStatus = e.target.value as ReservationStatus;
+                                                        if (nextStatus === reservation.status) return;
+                                                        if (nextStatus === "Cancelled") { setPendingCancellation(reservation); setCancellationError(""); return; }
+                                                        void updateReservationStatus(reservation.reservation_code, nextStatus);
+                                                    }}
                                                     className={`rounded-full border px-3 py-1 text-xs font-bold outline-none ${reservation.status === "Confirmed"
                                                         ? "border-emerald-200 bg-emerald-100 text-emerald-700"
                                                         : reservation.status === "Pending"
@@ -479,20 +532,26 @@ export default function AdminBookingPage() {
             {/* Details modal */}
             {selectedReservation && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-                    <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white p-6 shadow-2xl">
+                    <div role="dialog" aria-modal="true" aria-labelledby="booking-details-heading" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[2rem] border border-slate-200 bg-white p-6 shadow-2xl">
                         <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
                             <div>
                                 <p className="text-xs font-bold uppercase tracking-[0.2em] text-slate-500">Reservation Details</p>
-                                <h2 className="mt-2 text-2xl font-bold text-[#0B1F3A]">{selectedReservation.reservation_code}</h2>
+                                <h2 id="booking-details-heading" className="mt-2 text-2xl font-bold text-[#0B1F3A]">{selectedReservation.reservation_code}</h2>
                             </div>
                             <button
                                 type="button"
-                                onClick={() => setSelectedReservation(null)}
+                                onClick={() => { setDetailsError(null); setSelectedReservation(null); }}
                                 className="rounded-full border border-slate-200 px-3 py-1 text-sm font-semibold text-slate-600 hover:bg-slate-100"
                             >
                                 Close
                             </button>
                         </div>
+
+                        {detailsError?.code === selectedReservation.reservation_code && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{detailsError.message}</p>}
+                        <BookingRetentionDetails key={selectedReservation.id} booking={selectedReservation} onChange={fields => {
+                            setReservations(current => current.map(item => item.id === fields.id ? { ...item, ...fields } : item));
+                            setSelectedReservation(current => current?.id === fields.id ? { ...current, ...fields } : current);
+                        }} />
 
                         <div className="mt-6 grid gap-4 sm:grid-cols-2 text-sm text-slate-700">
                             <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Facility</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.facility_name}</span></div>
@@ -500,14 +559,38 @@ export default function AdminBookingPage() {
                             <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Date</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{formatReservationDate(selectedReservation.reservation_date)}</span></div>
                             <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Time</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{formatReservationRange(selectedReservation.reservation_time, selectedReservation.reservation_end_time)}</span></div>
                             <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Total Price</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{formatCurrency(selectedReservation.total_price)}</span></div>
-                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Downpayment</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.downpayment_amount ? formatCurrency(selectedReservation.downpayment_amount) : "Not available"}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Amount Paid</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{formatCurrency(selectedReservation.downpayment_amount ?? 0)}</span></div>
                             <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Payment Method</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.payment_method || "Not set"}</span></div>
-                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Payment Status</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.payment_status || "Not set"}</span></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Payment Status</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{visitorPaymentStatus(selectedReservation.downpayment_amount, selectedReservation.total_price)}</span></div>
                             <div className="rounded-2xl bg-slate-50 p-4 sm:col-span-2"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Purpose</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.purpose || "No purpose provided"}</span></div>
                             <div className="rounded-2xl bg-slate-50 p-4 sm:col-span-2"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Contact</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.email}{selectedReservation.phone ? ` • ${selectedReservation.phone}` : ""}</span></div>
                         </div>
 
+                        {selectedReservation.status !== "Cancelled" && !selectedReservation.archived_at && <VisitorPaymentForm
+                            key={selectedReservation.reservation_code}
+                            code={selectedReservation.reservation_code}
+                            reservationType={selectedReservation.reservation_type}
+                            total={selectedReservation.total_price}
+                            amountPaid={selectedReservation.downpayment_amount}
+                            confirmed={selectedReservation.status === "Confirmed"}
+                            onSaved={payment => {
+                                const code = selectedReservation.reservation_code;
+                                setDetailsError(null);
+                                setReservations(current => current.map(item => item.reservation_code === code ? { ...item, ...payment } : item));
+                                setSelectedReservation(current => current?.reservation_code === code ? { ...current, ...payment } : current);
+                            }}
+                        />}
+
+                        {/* Cancellation Information */}
+                        {selectedReservation.status === "Cancelled" && selectedReservation.cancellation_reason && <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>Cancellation reason:</strong> {selectedReservation.cancellation_reason}</div>}
+                        <div className="mt-5"><CancellationRequestsPanel type="booking" targetId={selectedReservation.id} onReviewed={request => {
+                            if (request.status !== "Approved") return;
+                            setReservations(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : item));
+                            setSelectedReservation(current => current?.id === request.target_id ? { ...current, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : current);
+                        }} /></div>
                         <div className="mt-6 flex flex-wrap gap-3">
+                            {selectedReservation.status === "Pending" && <button type="button" onClick={() => void updateReservationStatus(selectedReservation.reservation_code, "Confirmed")} disabled={updatingId === selectedReservation.reservation_code} className="rounded-xl bg-[#00C4A7] px-4 py-2 font-semibold text-[#0B1F3A] disabled:opacity-50">{updatingId === selectedReservation.reservation_code ? "Confirming…" : "Confirm booking"}</button>}
+                            {selectedReservation.status !== "Cancelled" && <button type="button" onClick={() => { setPendingCancellation(selectedReservation); setCancellationError(""); }} disabled={updatingId === selectedReservation.reservation_code} className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 font-semibold text-red-700 disabled:opacity-50">Cancel booking</button>}
                             <button
                                 type="button"
                                 onClick={() => void openProofOfPayment(selectedReservation)}
@@ -518,7 +601,7 @@ export default function AdminBookingPage() {
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setSelectedReservation(null)}
+                                onClick={() => { setDetailsError(null); setSelectedReservation(null); }}
                                 className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-700 transition hover:bg-slate-100"
                             >
                                 Close
@@ -533,6 +616,7 @@ export default function AdminBookingPage() {
                     </div>
                 </div>
             )}
+            {pendingCancellation && <CancellationReasonModal reference={pendingCancellation.reservation_code} saving={updatingId === pendingCancellation.reservation_code} error={cancellationError} onClose={() => setPendingCancellation(null)} onConfirm={reason => void updateReservationStatus(pendingCancellation.reservation_code, "Cancelled", reason)} />}
         </div>
     );
 }

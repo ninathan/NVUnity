@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
+import { requireStaff } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { parseCancellationReason } from "@/lib/cancellationReason";
+import { checkIncidentArchiveAccess } from "@/lib/incidentArchiveAccess";
 
 type IncidentStatus = "Received" | "In Progress" | "Completed" | "Cancelled";
 
 type IncidentRow = {
+    closed_at: string | null;
+    retention_expires_at: string | null;
+    retention_hold: boolean;
+    archived_at: string | null;
     id: string;
     incident_code: string;
     incident_type: string;
@@ -13,7 +20,9 @@ type IncidentRow = {
     description: string;
     photos: unknown;
     status: IncidentStatus;
+    cancellation_reason: string | null;
     created_by: string | null;
+    is_anonymous: boolean;
     created_at: string;
 };
 
@@ -51,6 +60,10 @@ async function resolveReporterLabel(supabase: ReturnType<typeof createSupabaseAd
 
 function formatIncident(row: IncidentRow, reporterLabel: string) {
     return {
+        closed_at: row.closed_at,
+        retention_expires_at: row.retention_expires_at,
+        retention_hold: row.retention_hold,
+        archived_at: row.archived_at,
         id: row.id,
         incident_code: row.incident_code,
         incident_type: row.incident_type,
@@ -60,8 +73,10 @@ function formatIncident(row: IncidentRow, reporterLabel: string) {
         description: row.description,
         photos: extractPhotos(row.photos),
         status: row.status,
-        created_by: row.created_by,
-        reporter_label: reporterLabel,
+        cancellation_reason: row.cancellation_reason,
+        created_by: row.is_anonymous ? null : row.created_by,
+        is_anonymous: row.is_anonymous,
+        reporter_label: row.is_anonymous ? "Anonymous resident" : reporterLabel,
         created_at: row.created_at,
     };
 }
@@ -70,7 +85,7 @@ async function loadIncidentById(id: string) {
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
         .from("incident_reports")
-        .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, created_at")
+        .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at, closed_at, retention_expires_at, retention_hold, archived_at")
         .eq("id", id)
         .single();
 
@@ -79,12 +94,14 @@ async function loadIncidentById(id: string) {
     }
 
     const row = data as IncidentRow;
-    const reporterLabel = await resolveReporterLabel(supabase, row.created_by);
+    const reporterLabel = row.is_anonymous ? "Anonymous resident" : await resolveReporterLabel(supabase, row.created_by);
     return { incident: formatIncident(row, reporterLabel) };
 }
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
     try {
+        const access = await requireStaff(["Admin", "Security"]);
+        if (access.response) return access.response;
         const params = await context.params;
         const id = params?.id;
 
@@ -92,6 +109,8 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
             return NextResponse.json({ error: "Incident id is required." }, { status: 400 });
         }
 
+        const archiveError = await checkIncidentArchiveAccess(access.supabase, id, access.actor.role);
+        if (archiveError) return archiveError;
         const result = await loadIncidentById(id);
         if ("error" in result) {
             return NextResponse.json({ error: result.error }, { status: 404 });
@@ -113,17 +132,32 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             return NextResponse.json({ error: "Incident id is required." }, { status: 400 });
         }
 
-        const body = (await request.json()) as { status?: IncidentStatus };
-        if (!body.status) {
+        const body = (await request.json()) as { status?: IncidentStatus; cancellation_reason?: unknown };
+        if (!body.status || !(["Received", "In Progress", "Completed", "Cancelled"] as string[]).includes(body.status)) {
             return NextResponse.json({ error: "Status is required." }, { status: 400 });
         }
+        if (body.status === "Completed") {
+            return NextResponse.json({ error: "Complete the incident report form before resolving this incident." }, { status: 400 });
+        }
 
-        const supabase = createSupabaseAdminClient();
-        const { data, error } = await supabase
+        let cancellationReason: string | null = null;
+        if (body.status === "Cancelled") {
+            try { cancellationReason = parseCancellationReason(body.cancellation_reason); }
+            catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400 }); }
+        }
+
+        const staff = await requireStaff(["Admin", "Security"]);
+        if (staff.response) return staff.response;
+        const supabase = staff.supabase;
+        const archiveError = await checkIncidentArchiveAccess(supabase, id, staff.actor.role);
+        if (archiveError) return archiveError;
+        const update = supabase
             .from("incident_reports")
-            .update({ status: body.status })
-            .eq("id", id)
-            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, created_at")
+            .update(body.status === "Cancelled" ? { status: body.status, cancellation_reason: cancellationReason } : { status: body.status })
+            .eq("id", id);
+        if (staff.actor.role !== 'Admin') update.is('archived_at', null);
+        const { data, error } = await update
+            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at, closed_at, retention_expires_at, retention_hold, archived_at")
             .single();
 
         if (error || !data) {
@@ -131,7 +165,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         }
 
         const row = data as IncidentRow;
-        const reporterLabel = await resolveReporterLabel(supabase, row.created_by);
+        const reporterLabel = row.is_anonymous ? "Anonymous resident" : await resolveReporterLabel(supabase, row.created_by);
         return NextResponse.json({ incident: formatIncident(row, reporterLabel) });
     } catch (error) {
         const message = error instanceof Error ? error.message : "Unable to update incident report.";

@@ -1,12 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
+import { validateReservationName, validateReservationPhone } from "@/lib/reservationValidation";
+import { getOccupiedTimeSlots, parseTimeToMinutes } from "@/lib/bookingAvailability";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sendNotificationEmailSafely } from "@/lib/notifications/sendNotificationEmail";
+import { requireStaff } from "@/lib/auth/staff";
+import { visitorPaymentStatus } from "@/lib/visitorPayment";
 
 type ReservationType = "Resident" | "Visitor";
 type ReservationStatus = "Pending" | "Confirmed" | "Cancelled";
 
 type ReservationRecord = {
+    closed_at: string | null;
+    retention_expires_at: string | null;
+    retention_hold: boolean;
+    archived_at: string | null;
+    retention_financial_settled_at: string | null;
+    retention_cancelled_at: string | null;
     id: string;
     reservation_code: string;
     reservation_type: ReservationType;
@@ -22,6 +32,7 @@ type ReservationRecord = {
     total_price: number;
     purpose: string;
     status: ReservationStatus;
+    cancellation_reason: string | null;
     qr_payload: string;
     created_at: string;
     payment_method: string | null;
@@ -74,23 +85,6 @@ function generateTimeSlots(openingTime: string, closingTime: string) {
     return slots;
 }
 
-function parseTimeToMinutes(timeValue: string) {
-    const [timePart, period] = timeValue.split(" ");
-    const [hoursValue, minutesValue] = timePart.split(":");
-    let hours = Number(hoursValue);
-    const minutes = Number(minutesValue);
-
-    if (period === "AM") {
-        if (hours === 12) {
-            hours = 0;
-        }
-    } else if (hours !== 12) {
-        hours += 12;
-    }
-
-    return hours * 60 + minutes;
-}
-
 function createReservationCode() {
     return `RF-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
 }
@@ -105,6 +99,12 @@ function formatReservation(row: Record<string, unknown>): ReservationRecord {
               : "Pending";
 
     return {
+        closed_at: (row.closed_at as string | null) ?? null,
+        retention_expires_at: (row.retention_expires_at as string | null) ?? null,
+        retention_hold: Boolean(row.retention_hold),
+        archived_at: (row.archived_at as string | null) ?? null,
+        retention_financial_settled_at: (row.retention_financial_settled_at as string | null) ?? null,
+        retention_cancelled_at: (row.retention_cancelled_at as string | null) ?? null,
         id: String(row.id),
         reservation_code: String(row.reservation_code),
         reservation_type: row.reservation_type === "Visitor" ? "Visitor" : "Resident",
@@ -120,10 +120,11 @@ function formatReservation(row: Record<string, unknown>): ReservationRecord {
         total_price: Number(row.total_price ?? 0),
         purpose: String(row.purpose),
         status,
+        cancellation_reason: (row.cancellation_reason as string | null) ?? null,
         qr_payload: String(row.qr_payload),
         created_at: String(row.created_at),
         payment_method: (row.payment_method as string | null) ?? null,
-        payment_status: (row.payment_status as string | null) ?? null,
+        payment_status: visitorPaymentStatus(row.downpayment_amount == null ? null : Number(row.downpayment_amount), Number(row.total_price)),
         downpayment_amount: row.downpayment_amount == null ? null : Number(row.downpayment_amount),
         proof_of_payment_uri: (row.proof_of_payment_uri as string | null) ?? null,
     };
@@ -133,14 +134,20 @@ function buildValidationUrl(request: NextRequest, code: string) {
     return new URL(`/reservation/validate?code=${encodeURIComponent(code)}`, request.url).toString();
 }
 
-export async function GET() {
+export async function GET(request: Request) {
     try {
+        const archived = new URL(request.url).searchParams.get('archived') === 'true';
+        if (archived) {
+            const access = await requireStaff();
+            if (access.response) return access.response;
+        }
         const supabase = createSupabaseAdminClient();
-        const { data, error } = await supabase
+        const query = supabase
             .from("facility_reservations")
             .select(
-                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, qr_payload, created_at, payment_method, payment_status, downpayment_amount, proof_of_payment_uri, payment_method, payment_status, downpayment_amount, proof_of_payment_uri",
-            )
+                "id, reservation_code, reservation_type, full_name, email, phone, unit_number, facility_name, reservation_date, reservation_time, reservation_end_time, price_per_hour, total_price, purpose, status, cancellation_reason, qr_payload, created_at, payment_method, payment_status, downpayment_amount, proof_of_payment_uri, closed_at, retention_expires_at, retention_hold, archived_at, retention_financial_settled_at, retention_cancelled_at",
+            );
+        const { data, error } = await (archived ? query.not('archived_at', 'is', null) : query.is('archived_at', null))
             .order("reservation_date", { ascending: true })
             .order("reservation_time", { ascending: true });
 
@@ -158,6 +165,10 @@ export async function GET() {
 export async function POST(request: NextRequest) {
     try {
         const body = (await request.json()) as Partial<ReservationPayload>;
+        const contactError = validateReservationName(body.fullName) || validateReservationPhone(body.phone);
+        if (contactError) {
+            return NextResponse.json({ error: contactError }, { status: 400 });
+        }
         const reservationType = body.reservationType;
         const fullName = body.fullName?.trim();
         const email = body.email?.trim().toLowerCase();
@@ -193,7 +204,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Please choose a valid start time within the facility hours." }, { status: 400 });
         }
 
-        if (!generateTimeSlots(facilitySchedule.openingTime, facilitySchedule.closingTime).includes(reservationEndTime)) {
+        if (reservationEndTime !== facilitySchedule.closingTime && !generateTimeSlots(facilitySchedule.openingTime, facilitySchedule.closingTime).includes(reservationEndTime)) {
             return NextResponse.json({ error: "Please choose a valid end time within the facility hours." }, { status: 400 });
         }
 
@@ -208,7 +219,7 @@ export async function POST(request: NextRequest) {
         const supabase = createSupabaseAdminClient();
         const { data: existingReservation, error: existingError } = await supabase
             .from("facility_reservations")
-            .select("id, reservation_time, reservation_end_time")
+            .select("id, reservation_time, reservation_end_time, status")
             .eq("facility_name", facilityName)
             .eq("reservation_date", reservationDate)
             .neq("status", "Cancelled")
@@ -221,12 +232,8 @@ export async function POST(request: NextRequest) {
         const requestedStart = parseTimeToMinutes(reservationTime);
         const requestedEnd = parseTimeToMinutes(reservationEndTime);
 
-        const hasConflict = (existingReservation ?? []).some((reservation) => {
-            const existingStart = parseTimeToMinutes(String(reservation.reservation_time));
-            const existingEnd = parseTimeToMinutes(String(reservation.reservation_end_time ?? reservation.reservation_time));
-
-            return requestedStart < existingEnd && requestedEnd > existingStart;
-        });
+        const hasConflict = getOccupiedTimeSlots(existingReservation ?? []).some(range =>
+            requestedStart < range.end && requestedEnd > range.start);
 
         if (hasConflict) {
             return NextResponse.json({ error: "That facility and time range are already reserved for the selected date." }, { status: 409 });

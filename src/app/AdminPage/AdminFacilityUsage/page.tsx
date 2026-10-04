@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from 'next/navigation';
 import { Activity, AlertTriangle, Cpu, RefreshCw, Radio, Signal, TimerReset } from "lucide-react";
-import { Sidebar } from "@/components/sideBar";
+import { Sidebar } from "@/components/sideBarAd";
 
 type FacilityState = "occupied" | "vacant" | "pending";
 type DeviceStatus = "online" | "offline" | "pending";
@@ -78,13 +79,20 @@ export default function AdminFacilityUsagePage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [selectedFacilityId, setSelectedFacilityId] = useState("");
+    const [eventPage, setEventPage] = useState(1);
+    const [archiveView, setArchiveView] = useState(false);
+    const [eventTotal, setEventTotal] = useState(0);
+    const [eventError, setEventError] = useState('');
+    const isAdminPage = usePathname().startsWith('/AdminPage/');
+    const eventPageSize = 10;
+    const eventPages = Math.max(1, Math.ceil(eventTotal / eventPageSize));
+    const loadSequence = useRef({ value: 0 });
 
-    const loadData = async () => {
-        setLoading(true);
-        setError("");
+    const loadData = useCallback(async () => {
+        const sequence = ++loadSequence.current.value;
 
         try {
-            const response = await fetch("/api/occupancy", { cache: "no-store" });
+            const response = await fetch(`/api/occupancy?event_page=${eventPage}&events_archived=${archiveView}`, { cache: "no-store" });
             const payload = await response.json();
 
             if (!response.ok) {
@@ -92,29 +100,38 @@ export default function AdminFacilityUsagePage() {
             }
 
             const nextDevices = (payload.devices ?? []) as OccupancyDevice[];
+            if (sequence !== loadSequence.current.value) return;
+            setError('');
+            setEventError(payload.events_error || '');
+            setEventTotal(payload.events_pagination?.total ?? 0);
+            const lastPage = payload.events_pagination?.total_pages ?? 1;
+            if (!payload.events_error && eventPage > lastPage) setEventPage(lastPage);
             setDevices(nextDevices);
             setEvents((payload.events ?? []) as OccupancyEvent[]);
             setSelectedFacilityId((currentId) => currentId || nextDevices[0]?.id || "");
         } catch (loadError) {
+            if (sequence !== loadSequence.current.value) return;
             const message = loadError instanceof Error ? loadError.message : "Unable to load occupancy data.";
             setError(message);
             setDevices([]);
             setEvents([]);
             setSelectedFacilityId("");
         } finally {
-            setLoading(false);
+            if (sequence === loadSequence.current.value) setLoading(false);
         }
-    };
+    }, [eventPage, archiveView]);
 
     useEffect(() => {
+        const sequenceState = loadSequence.current;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- All loader state updates follow asynchronous fetch completion.
         void loadData();
 
         const interval = window.setInterval(() => {
             void loadData();
         }, 15000);
 
-        return () => window.clearInterval(interval);
-    }, []);
+        return () => { window.clearInterval(interval); sequenceState.value++; };
+    }, [loadData]);
 
     const selectedDevice = useMemo(() => {
         return devices.find((device) => device.id === selectedFacilityId) ?? devices[0] ?? null;
@@ -138,7 +155,7 @@ export default function AdminFacilityUsagePage() {
                                 ESP32 + PIR Live Feed
                             </span>
                         </div>
-                        <p className="text-sm text-[#64748B]">
+                        <p className="text-xl text-[#64748B]">
                             Track room occupancy using ESP32 motion events and PIR sensor triggers in real time.
                         </p>
                     </div>
@@ -348,17 +365,24 @@ export default function AdminFacilityUsagePage() {
                     <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                             <h2 className="text-xl font-bold text-[#0B1F3A]">Recent Sensor Events</h2>
-                            <p className="text-sm text-[#64748B]">Latest PIR readings and ESP32 status updates.</p>
+                            <p className="text-sm text-[#64748B]">PIR readings and ESP32 status updates are archived five years after the event. Live device status stays available.</p>
                         </div>
                         <span className="inline-flex items-center gap-2 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1 text-xs font-semibold text-[#64748B]">
                             <Radio className="h-3.5 w-3.5" />
-                            Live feed
+                            {archiveView ? 'Archived events' : 'Live feed'}
                         </span>
                     </div>
 
-                    {events.length === 0 ? (
+                    {isAdminPage && <div className="mb-4 flex gap-2">
+                        {[false, true].map(value => <button key={String(value)} type="button" aria-pressed={archiveView === value}
+                            onClick={() => { if (archiveView === value) return; setArchiveView(value); setEventPage(1); setEvents([]); setLoading(true); }}
+                            className={`rounded-lg border px-3 py-2 text-sm ${archiveView === value ? 'bg-[#0B1F3A] text-white' : 'text-slate-700'}`}>
+                            {value ? 'Archived events' : 'Recent events'}
+                        </button>)}
+                    </div>}
+                    {eventError ? <p role="alert" className="text-sm text-red-600">{eventError}</p> : loading ? <p role="status" className="text-sm text-slate-500">Loading sensor events…</p> : events.length === 0 ? (
                         <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-5 text-sm text-[#64748B]">
-                            No occupancy events yet. Once the ESP32 posts a heartbeat or motion event, it will appear here.
+                            {archiveView ? 'No archived sensor events.' : 'No recent sensor events. New heartbeat and motion events will appear here.'}
                         </div>
                     ) : (
                         <div className="space-y-3">
@@ -398,6 +422,14 @@ export default function AdminFacilityUsagePage() {
                             ))}
                         </div>
                     )}
+                    {!eventError && <nav aria-label="Sensor event pagination" className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+                        <p aria-live="polite">{eventTotal === 0 ? '0 events' : `Showing ${(eventPage - 1) * eventPageSize + 1}–${Math.min(eventPage * eventPageSize, eventTotal)} of ${eventTotal} events`}</p>
+                        <div className="flex items-center gap-3">
+                            <button type="button" disabled={loading || eventPage <= 1} onClick={() => { setEventPage(page => page - 1); setEvents([]); setLoading(true); }} className="rounded-lg border px-3 py-2 disabled:opacity-50">Previous</button>
+                            <span>Page {eventPage} of {eventPages}</span>
+                            <button type="button" disabled={loading || eventPage >= eventPages} onClick={() => { setEventPage(page => page + 1); setEvents([]); setLoading(true); }} className="rounded-lg border px-3 py-2 disabled:opacity-50">Next</button>
+                        </div>
+                    </nav>}
                 </section>
             </main>
         </div>

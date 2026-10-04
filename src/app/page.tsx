@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Html5QrcodeScanner } from "html5-qrcode";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ReservationQrScanner from "@/components/ReservationQrScanner";
+import { validateReservationName, validateReservationPhone } from "@/lib/reservationValidation";
 import QRCode from "react-qr-code";
 import {
   ArrowLeft,
@@ -15,6 +16,8 @@ import {
   Shield,
   Users,
 } from "lucide-react";
+
+import { getAvailableDurations, getOccupiedTimeSlots, getTodayDateInputValue, isBlockingReservation, parseTimeToMinutes, type OccupiedRange } from "@/lib/bookingAvailability";
 
 type KioskStep = "welcome" | "reserve" | "validate" | "confirmation";
 
@@ -76,7 +79,7 @@ type SubmissionReceipt = {
 const facilities: Facility[] = [
   {
     name: "Basketball Court",
-    hours: "06:00 AM - 10:00 PM",
+    hours: "07:00 AM - 10:00 PM",
     capacity: "150 max capacity",
     location: "15 Altis Street, Northview II, Quezon City",
     status: "Available",
@@ -87,7 +90,7 @@ const facilities: Facility[] = [
   },
   {
     name: "Multipurpose Hall",
-    hours: "06:00 AM - 11:00 PM",
+    hours: "07:00 AM - 11:00 PM",
     capacity: "100 max capacity",
     location: "Almaciga, cor Yakal, Northview II, Quezon City",
     status: "Available",
@@ -123,14 +126,6 @@ const reservationTypeOptions: Array<{ label: string; value: ReservationType; des
   { label: "Visitor", value: "Visitor", description: "For guests and outside visitors" },
 ];
 
-function getTodayDateInputValue() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function isBlockingReservation(status: ReservationStatus) {
-  return status === "Confirmed" || status === "Pending";
-}
-
 function isPastDate(dateValue: string) {
   return dateValue < getTodayDateInputValue();
 }
@@ -161,7 +156,7 @@ function generateTimeSlots(openingTime: string, closingTime: string) {
   const startMinutes = parseTimeToMinutes(openingTime);
   const endMinutes = parseTimeToMinutes(closingTime);
 
-  for (let currentMinutes = startMinutes; currentMinutes < endMinutes; currentMinutes += 30) {
+  for (let currentMinutes = startMinutes; currentMinutes < endMinutes; currentMinutes += 60) {
     const currentHour = Math.floor(currentMinutes / 60);
     const currentMinute = currentMinutes % 60;
     const period = currentHour >= 12 ? "PM" : "AM";
@@ -171,23 +166,6 @@ function generateTimeSlots(openingTime: string, closingTime: string) {
   }
 
   return slots;
-}
-
-function parseTimeToMinutes(timeValue: string) {
-  const [timePart, period] = timeValue.split(" ");
-  const [hoursValue, minutesValue] = timePart.split(":");
-  let hours = Number(hoursValue);
-  const minutes = Number(minutesValue);
-
-  if (period === "AM") {
-    if (hours === 12) {
-      hours = 0;
-    }
-  } else if (hours !== 12) {
-    hours += 12;
-  }
-
-  return hours * 60 + minutes;
 }
 
 function formatReservationRange(startTime: string, endTime: string | null) {
@@ -296,70 +274,6 @@ function addMinutesToTime(timeValue: string, minutesToAdd: number) {
   return `${hours12.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")} ${period}`;
 }
 
-function findMaxAvailableDuration(startTime: string, closingTime: string, occupiedSlots: Set<string>) {
-  const startMinutes = parseTimeToMinutes(startTime);
-  const closingMinutes = parseTimeToMinutes(closingTime);
-  let maxDuration = 0;
-
-  for (let currentMinutes = startMinutes + 30; currentMinutes <= closingMinutes; currentMinutes += 30) {
-    const endTime = addMinutesToTime(startTime, currentMinutes - startMinutes);
-    const endMinutes = parseTimeToMinutes(endTime);
-    let conflict = false;
-
-    for (let slotMinutes = startMinutes; slotMinutes < endMinutes; slotMinutes += 30) {
-      const currentHour = Math.floor(slotMinutes / 60);
-      const currentMinute = slotMinutes % 60;
-      const period = currentHour >= 12 ? "PM" : "AM";
-      const normalizedHour = currentHour % 12 === 0 ? 12 : currentHour % 12;
-      const slot = `${normalizedHour.toString().padStart(2, "0")}:${currentMinute.toString().padStart(2, "0")} ${period}`;
-
-      if (occupiedSlots.has(slot)) {
-        conflict = true;
-        break;
-      }
-    }
-
-    if (conflict) {
-      break;
-    }
-
-    maxDuration = endMinutes - startMinutes;
-  }
-
-  return maxDuration;
-}
-
-function getAvailableDurations(startTime: string, closingTime: string, occupiedSlots: Set<string>) {
-  const maxDuration = findMaxAvailableDuration(startTime, closingTime, occupiedSlots);
-  const durations: number[] = [];
-
-  // Generate durations in 1-hour increments (60 minutes) up to the maximum available duration
-  for (let duration = 60; duration <= maxDuration; duration += 60) {
-    durations.push(duration);
-  }
-
-  return durations;
-}
-
-function getOccupiedTimeSlots(reservations: ReservationRecord[]) {
-  const occupied = new Set<string>();
-
-  reservations.forEach((reservation) => {
-    const startMinutes = parseTimeToMinutes(reservation.reservation_time);
-    const endMinutes = parseTimeToMinutes(reservation.reservation_end_time ?? reservation.reservation_time);
-
-    for (let currentMinutes = startMinutes; currentMinutes < endMinutes; currentMinutes += 30) {
-      const currentHour = Math.floor(currentMinutes / 60);
-      const currentMinute = currentMinutes % 60;
-      const period = currentHour >= 12 ? "PM" : "AM";
-      const normalizedHour = currentHour % 12 === 0 ? 12 : currentHour % 12;
-      occupied.add(`${normalizedHour.toString().padStart(2, "0")}:${currentMinute.toString().padStart(2, "0")} ${period}`);
-    }
-  });
-
-  return occupied;
-}
-
 function formatReservationDate(dateValue: string) {
   return new Date(`${dateValue}T00:00:00`).toLocaleDateString("en-US", {
     weekday: "short",
@@ -372,8 +286,11 @@ function formatReservationDate(dateValue: string) {
 export default function KioskPage() {
   const [step, setStep] = useState<KioskStep>("welcome");
   const [reservations, setReservations] = useState<ReservationRecord[]>([]);
-  const [loadingReservations, setLoadingReservations] = useState(false);
+  const [loadingReservations, setLoadingReservations] = useState(true);
+  const reservationLoadId = useRef(0);
+  const reservationLoading = useRef(false);
   const [reservationError, setReservationError] = useState("");
+  const [availabilityError, setAvailabilityError] = useState("");
   const [validationCode, setValidationCode] = useState("");
   const [validationLoading, setValidationLoading] = useState(false);
   const [validationMessage, setValidationMessage] = useState("");
@@ -393,9 +310,12 @@ export default function KioskPage() {
     purpose: "",
   });
 
-  const loadReservations = async () => {
+  const loadReservations = useCallback(async () => {
+    if (reservationLoading.current) return;
+    reservationLoading.current = true;
+    const requestId = ++reservationLoadId.current;
     setLoadingReservations(true);
-    setReservationError("");
+
 
     try {
       const response = await fetch("/api/reservations", { cache: "no-store" });
@@ -405,24 +325,33 @@ export default function KioskPage() {
         throw new Error(payload.error || "Unable to load reservations.");
       }
 
-      setReservations(payload.reservations ?? []);
+      if (requestId === reservationLoadId.current) {
+        setReservations(payload.reservations ?? []);
+        setAvailabilityError("");
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to load reservations.";
-      setReservationError(message);
+      if (requestId === reservationLoadId.current) setAvailabilityError(message);
     } finally {
-      setLoadingReservations(false);
+      reservationLoading.current = false;
+      if (requestId === reservationLoadId.current) setLoadingReservations(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      void loadReservations();
-    }, 0);
-
+    const refresh = () => { if (document.visibilityState !== "hidden") void loadReservations(); };
+    const timeoutId = window.setTimeout(refresh, 0);
+    // const interval = window.setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearTimeout(timeoutId);
+      // window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      reservationLoadId.current++;
     };
-  }, []);
+  }, [loadReservations, selectedDate, selectedFacility.name]);
 
   const allScheduledReservations = useMemo(
     () =>
@@ -448,7 +377,7 @@ export default function KioskPage() {
   const occupiedTimeSlots = useMemo(() => getOccupiedTimeSlots(selectedFacilityReservations), [selectedFacilityReservations]);
 
   const allTimeSlots = useMemo(
-    () => generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime).slice(0, -1),
+    () => generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime),
     [selectedFacility.openingTime, selectedFacility.closingTime],
   );
 
@@ -498,13 +427,23 @@ export default function KioskPage() {
       return {
         ...facility,
         bookedCount,
-        openSlots: Math.max(generateTimeSlots(facility.openingTime, facility.closingTime).length - bookedCount, 0),
+        openSlots: generateTimeSlots(facility.openingTime, facility.closingTime).filter(time =>
+          getAvailableDurations(time, facility.closingTime, getOccupiedTimeSlots(reservations.filter(reservation =>
+            reservation.facility_name === facility.name && reservation.reservation_date === selectedDate))).length > 0).length,
       };
     });
   }, [reservations, selectedDate]);
 
   const handleSubmitReservation = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const contactError = validateReservationName(formState.fullName) || validateReservationPhone(formState.phone);
+    if (contactError) {
+      setReservationError(contactError);
+      const fieldName = validateReservationName(formState.fullName) ? "fullName" : "phone";
+      const field = event.currentTarget.elements.namedItem(fieldName);
+      if (field instanceof HTMLInputElement) field.focus();
+      return;
+    }
     setReservationError("");
 
     if (isPastDate(selectedDate)) {
@@ -581,7 +520,7 @@ export default function KioskPage() {
     setValidationMessage("");
 
     try {
-      const response = await fetch(`/api/reservations/${encodeURIComponent(normalizedCode)}`, { cache: "no-store" });
+      const response = await fetch(`/api/reservations/${encodeURIComponent(normalizedCode)}/validate`, { method: "POST", cache: "no-store" });
       const payload = await response.json();
 
       if (!response.ok) {
@@ -635,7 +574,10 @@ export default function KioskPage() {
           setValidationScannerActive={setValidationScannerActive}
           setValidationMessage={setValidationMessage}
           setValidationResult={setValidationResult}
-          onBack={() => setStep("welcome")}
+          onBack={() => {
+            setValidationScannerActive(false);
+            setStep("welcome");
+          }}
           onValidate={validateReservationCode}
         />
       )}
@@ -652,7 +594,7 @@ export default function KioskPage() {
           formState={formState}
           setFormState={setFormState}
           loadingReservations={loadingReservations}
-          reservationError={reservationError}
+          reservationError={reservationError || availabilityError}
           availableFacilities={availableFacilities}
           availableTimeSlots={availableTimeSlots}
           availableDurationOptions={availableDurationOptions}
@@ -737,36 +679,6 @@ function ValidateReservationStep({
   onBack: () => void;
   onValidate: (inputValue: string) => Promise<void>;
 }) {
-  useEffect(() => {
-    if (!validationScannerActive) {
-      return;
-    }
-
-    const scanner = new Html5QrcodeScanner(
-      "reservation-qr-scanner",
-      {
-        fps: 10,
-        qrbox: { width: 240, height: 240 },
-        rememberLastUsedCamera: true,
-      },
-      false,
-    );
-
-    scanner.render(
-      (decodedText) => {
-        setValidationCode(decodedText);
-        setValidationScannerActive(false);
-        scanner.clear().catch(() => undefined);
-        void onValidate(decodedText);
-      },
-      () => undefined,
-    );
-
-    return () => {
-      scanner.clear().catch(() => undefined);
-    };
-  }, [onValidate, setValidationCode, setValidationScannerActive, validationScannerActive]);
-
   return (
     <div className="h-full w-full overflow-y-auto px-6 py-8 sm:px-10 sm:py-12">
       <div className="mx-auto max-w-5xl space-y-6">
@@ -795,22 +707,17 @@ function ValidateReservationStep({
 
           <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1fr]">
             <div className="space-y-4 rounded-[2rem] border border-white/10 bg-white/5 p-5">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-white">QR Scanner</h2>
-                <button
-                  type="button"
-                  onClick={() => setValidationScannerActive((current) => !current)}
-                  className="rounded-full bg-[#00C4A7] px-4 py-2 text-sm font-bold text-[#0B1F3A] transition hover:bg-[#00b398]"
-                >
-                  {validationScannerActive ? "Stop Scanner" : "Start Scanner"}
-                </button>
-              </div>
-
-              <div id="reservation-qr-scanner" className="min-h-[320px] overflow-hidden rounded-[1.5rem] border border-white/10 bg-slate-950/40" />
-
+              <ReservationQrScanner
+                active={validationScannerActive}
+                onActiveChange={setValidationScannerActive}
+                onScan={onValidate}
+                disabled={validationLoading}
+              />
               <div className="space-y-3">
-                <label className="text-sm font-semibold text-slate-200">Reservation code or QR payload</label>
+                <label htmlFor="reservation-validation-code" className="text-sm font-semibold text-slate-200">Reservation code or QR payload</label>
                 <input
+                  id="reservation-validation-code"
+                  name="reservationCode"
                   value={validationCode}
                   onChange={(event) => setValidationCode(event.target.value)}
                   type="text"
@@ -820,6 +727,7 @@ function ValidateReservationStep({
                 <div className="flex flex-wrap gap-3">
                   <button
                     type="button"
+                    disabled={validationLoading}
                     onClick={() => void onValidate(validationCode)}
                     className="rounded-2xl bg-white px-4 py-3 text-sm font-bold text-[#0B1F3A] transition hover:bg-slate-100"
                   >
@@ -896,7 +804,7 @@ function ReserveFacilitiesStep({
   onSubmit,
 }: {
   selectedFacility: Facility;
-  occupiedTimeSlots: Set<string>;
+  occupiedTimeSlots: OccupiedRange[];
   setSelectedFacility: React.Dispatch<React.SetStateAction<Facility>>;
   selectedDate: string;
   setSelectedDate: React.Dispatch<React.SetStateAction<string>>;
@@ -924,6 +832,9 @@ function ReserveFacilitiesStep({
     bookedCount: 0,
     openSlots: generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime).length,
   };
+  const [nameTouched, setNameTouched] = useState(false);
+  const nameError = nameTouched || formState.fullName ? validateReservationName(formState.fullName) : "";
+  const phoneError = validateReservationPhone(formState.phone);
 
   return (
     <div className="h-full w-full flex flex-col lg:flex-row gap-6 p-6 sm:p-10 max-w-7xl mx-auto overflow-y-auto">
@@ -943,6 +854,42 @@ function ReserveFacilitiesStep({
             </div>
           </div>
 
+{/* Available Facilities */}
+          <div>
+            <p className="text-sm font-semibold text-slate-200 mb-3">Available facilities</p>
+            <div className="space-y-3">
+              {availableFacilities.map((facility) => {
+                const isSelected = selectedFacility.name === facility.name;
+
+                return (
+                  <button
+                    key={facility.name}
+                    type="button"
+                    onClick={() => setSelectedFacility(facility)}
+                    className={`w-full text-left p-4 rounded-2xl border transition-all ${isSelected
+                      ? "bg-[#00C4A7]/15 border-[#00C4A7]/60"
+                      : "bg-slate-800/35 border-slate-700/60 hover:border-[#00C4A7]/35"
+                      }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h4 className="font-bold text-white">{facility.name}</h4>
+                        <p className="text-xs text-slate-300 mt-1">{facility.location}</p>
+                      </div>
+                      <span className="text-xs font-semibold text-emerald-300">Open</span>
+                    </div>
+                    <p className="text-xs text-slate-300 mt-3 flex items-center gap-2">
+                      <BadgeInfo className="w-4 h-4 text-[#00C4A7]" />
+                      {facility.hours} · {facility.capacity} · {getFacilityRateDisplay(facility.name, formState.reservationType)}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+
+          {/* Selected Facility Details */}
           <div className="rounded-3xl border border-slate-700/60 bg-slate-800/40 p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -973,7 +920,6 @@ function ReserveFacilitiesStep({
               <p className="text-xs uppercase tracking-[0.2em] text-slate-400 mb-3">Available times</p>
               <div className="flex flex-wrap  gap-2">
                 {generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime)
-                  .slice(0, -1)
                   .map((time) => {
                     const isOccupied =
                       getAvailableDurations(time, selectedFacility.closingTime, occupiedTimeSlots).length === 0;
@@ -983,9 +929,9 @@ function ReserveFacilitiesStep({
                       <button
                         key={time}
                         type="button"
-                        disabled={isOccupied}
+                        disabled={isOccupied || loadingReservations}
                         onClick={() => {
-                          if (isOccupied) return;
+                          if (isOccupied || loadingReservations) return;
                           setSelectedTime(time);
                           setSelectedDurationMinutes(60);
                         }}
@@ -1042,38 +988,7 @@ function ReserveFacilitiesStep({
             </div>
           </div>
 
-          <div>
-            <p className="text-sm font-semibold text-slate-200 mb-3">Available facilities</p>
-            <div className="space-y-3">
-              {availableFacilities.map((facility) => {
-                const isSelected = selectedFacility.name === facility.name;
-
-                return (
-                  <button
-                    key={facility.name}
-                    type="button"
-                    onClick={() => setSelectedFacility(facility)}
-                    className={`w-full text-left p-4 rounded-2xl border transition-all ${isSelected
-                      ? "bg-[#00C4A7]/15 border-[#00C4A7]/60"
-                      : "bg-slate-800/35 border-slate-700/60 hover:border-[#00C4A7]/35"
-                      }`}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <h4 className="font-bold text-white">{facility.name}</h4>
-                        <p className="text-xs text-slate-300 mt-1">{facility.location}</p>
-                      </div>
-                      <span className="text-xs font-semibold text-emerald-300">Open</span>
-                    </div>
-                    <p className="text-xs text-slate-300 mt-3 flex items-center gap-2">
-                      <BadgeInfo className="w-4 h-4 text-[#00C4A7]" />
-                      {facility.hours} · {facility.capacity} · {getFacilityRateDisplay(facility.name, formState.reservationType)}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          
         </div>
 
         <button
@@ -1138,15 +1053,22 @@ function ReserveFacilitiesStep({
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-[#0B1F3A]">Full Name *</label>
+              <label htmlFor="booking-full-name" className="text-sm font-semibold text-[#0B1F3A]">Full Name *</label>
               <input
                 required
+                id="booking-full-name"
+                name="fullName"
+                autoComplete="name"
+                aria-invalid={Boolean(nameError)}
+                aria-describedby={nameError ? "booking-name-error" : undefined}
+                onBlur={() => setNameTouched(true)}
                 value={formState.fullName}
                 onChange={(event) => setFormState((current) => ({ ...current, fullName: event.target.value }))}
                 type="text"
                 placeholder="Juan Dela Cruz"
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
               />
+              {nameError && <p id="booking-name-error" role="alert" className="text-sm text-red-600">{nameError}</p>}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-semibold text-[#0B1F3A]">Email Address *</label>
@@ -1160,14 +1082,21 @@ function ReserveFacilitiesStep({
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-[#0B1F3A]">Phone Number</label>
+              <label htmlFor="booking-phone" className="text-sm font-semibold text-[#0B1F3A]">Phone Number</label>
               <input
+                id="booking-phone"
+                name="phone"
+                autoComplete="tel"
+                inputMode="tel"
+                aria-invalid={Boolean(phoneError)}
+                aria-describedby={phoneError ? "booking-phone-error" : undefined}
                 value={formState.phone}
                 onChange={(event) => setFormState((current) => ({ ...current, phone: event.target.value }))}
                 type="tel"
                 placeholder="09123456789"
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
               />
+              {phoneError && <p id="booking-phone-error" role="alert" className="text-sm text-red-600">{phoneError}</p>}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-semibold text-[#0B1F3A]">Unit / Host Unit</label>
@@ -1190,24 +1119,26 @@ function ReserveFacilitiesStep({
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
               />
             </div>
-            <div className="space-y-2">
+            {/* <div className="space-y-2">
               <label className="text-sm font-semibold text-[#0B1F3A]">Time Slot *</label>
               <select
                 required
                 value={selectedTime}
+                disabled={loadingReservations}
                 onChange={(event) => setSelectedTime(event.target.value)}
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
               >
                 <option value="" disabled>
                   Select an available time
                 </option>
-                {availableTimeSlots.map((time) => (
-                  <option key={time} value={time}>
-                    {time}
-                  </option>
-                ))}
+                {generateTimeSlots(selectedFacility.openingTime, selectedFacility.closingTime).map(time => {
+                  const booked = !availableTimeSlots.includes(time);
+                  return <option key={time} value={time} disabled={booked}>
+                    {time}{booked ? " ? Booked" : ""}
+                  </option>;
+                })}
               </select>
-            </div>
+            </div> */}
           </div>
 
           <div className="space-y-2">

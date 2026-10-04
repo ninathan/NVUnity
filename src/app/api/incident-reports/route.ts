@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
+import { requireStaff } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 type IncidentStatus = "Received" | "In Progress" | "Completed" | "Cancelled";
 
 type IncidentRow = {
+    closed_at: string | null;
+    retention_expires_at: string | null;
+    retention_hold: boolean;
+    archived_at: string | null;
     id: string;
     incident_code: string;
     incident_type: string;
@@ -13,7 +18,9 @@ type IncidentRow = {
     description: string;
     photos: unknown;
     status: IncidentStatus;
+    cancellation_reason: string | null;
     created_by: string | null;
+    is_anonymous: boolean;
     created_at: string;
 };
 
@@ -51,6 +58,10 @@ async function resolveReporterLabel(supabase: ReturnType<typeof createSupabaseAd
 
 function formatIncident(row: IncidentRow, reporterLabel: string) {
     return {
+        closed_at: row.closed_at,
+        retention_expires_at: row.retention_expires_at,
+        retention_hold: row.retention_hold,
+        archived_at: row.archived_at,
         id: row.id,
         incident_code: row.incident_code,
         incident_type: row.incident_type,
@@ -60,18 +71,24 @@ function formatIncident(row: IncidentRow, reporterLabel: string) {
         description: row.description,
         photos: extractPhotos(row.photos),
         status: row.status,
-        created_by: row.created_by,
-        reporter_label: reporterLabel,
+        cancellation_reason: row.cancellation_reason,
+        created_by: row.is_anonymous ? null : row.created_by,
+        is_anonymous: row.is_anonymous,
+        reporter_label: row.is_anonymous ? "Anonymous resident" : reporterLabel,
         created_at: row.created_at,
     };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
     try {
-        const supabase = createSupabaseAdminClient();
-        const { data, error } = await supabase
+        const archived = new URL(request.url).searchParams.get('archived') === 'true';
+        const access = await requireStaff(archived ? ["Admin"] : ["Admin", "Security"]);
+        if (access.response) return access.response;
+        const supabase = access.supabase;
+        const query = supabase
             .from("incident_reports")
-            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, created_by, created_at")
+            .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at, closed_at, retention_expires_at, retention_hold, archived_at");
+        const { data, error } = await (archived ? query.not('archived_at', 'is', null) : query.is('archived_at', null))
             .order("created_at", { ascending: false });
 
         if (error) {
@@ -80,7 +97,7 @@ export async function GET() {
 
         const rows = (data ?? []) as IncidentRow[];
         const reporterLabels = new Map<string, string>();
-        const uniqueCreatedBy = Array.from(new Set(rows.map((row) => row.created_by).filter((value): value is string => Boolean(value))));
+        const uniqueCreatedBy = Array.from(new Set(rows.filter(row => !row.is_anonymous).map((row) => row.created_by).filter((value): value is string => Boolean(value))));
 
         await Promise.all(uniqueCreatedBy.map(async (createdBy) => {
             reporterLabels.set(createdBy, await resolveReporterLabel(supabase, createdBy));
