@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from 'next/navigation';
-import { Activity, AlertTriangle, Cpu, RefreshCw, Radio, Signal, TimerReset } from "lucide-react";
+import { Activity, AlertTriangle, Cpu, Plus, RefreshCw, Radio, Signal, TimerReset } from "lucide-react";
 import { Sidebar } from "@/components/sideBarAd";
 
 type FacilityState = "occupied" | "vacant" | "pending";
@@ -83,6 +83,12 @@ export default function AdminFacilityUsagePage() {
     const [archiveView, setArchiveView] = useState(false);
     const [eventTotal, setEventTotal] = useState(0);
     const [eventError, setEventError] = useState('');
+    const [showAddFacility, setShowAddFacility] = useState(false);
+    const [facilityName, setFacilityName] = useState('');
+    const [deviceId, setDeviceId] = useState('');
+    const [savingFacility, setSavingFacility] = useState(false);
+    const [facilityError, setFacilityError] = useState('');
+    const [facilitySuccess, setFacilitySuccess] = useState('');
     const isAdminPage = usePathname().startsWith('/AdminPage/');
     const eventPageSize = 10;
     const eventPages = Math.max(1, Math.ceil(eventTotal / eventPageSize));
@@ -120,6 +126,33 @@ export default function AdminFacilityUsagePage() {
             if (sequence === loadSequence.current.value) setLoading(false);
         }
     }, [eventPage, archiveView]);
+
+    async function addFacility(event: React.FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (savingFacility) return;
+        setSavingFacility(true);
+        setFacilityError('');
+        setFacilitySuccess('');
+        try {
+            const response = await fetch('/api/admin/facilities', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ facility_name: facilityName.trim(), device_id: deviceId.trim() }),
+            });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.error || 'Unable to add the facility.');
+            setSelectedFacilityId(payload.facility.id);
+            setFacilitySuccess(`${payload.facility.facility_name} was added. Waiting for its sensor to report in.`);
+            setFacilityName('');
+            setDeviceId('');
+            setShowAddFacility(false);
+            await loadData();
+        } catch (saveError) {
+            setFacilityError(saveError instanceof Error ? saveError.message : 'Unable to add the facility.');
+        } finally {
+            setSavingFacility(false);
+        }
+    }
 
     useEffect(() => {
         const sequenceState = loadSequence.current;
@@ -160,6 +193,17 @@ export default function AdminFacilityUsagePage() {
                         </p>
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-3">
+                    {isAdminPage && <button
+                        type="button"
+                        aria-expanded={showAddFacility}
+                        aria-controls="add-facility-form"
+                        onClick={() => { setShowAddFacility(true); setFacilityError(''); setFacilitySuccess(''); }}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#00C4A7] px-4 py-2 font-semibold text-[#0B1F3A] hover:bg-[#00B398]"
+                    >
+                        <Plus className="h-4 w-4" />
+                        Add Facility
+                    </button>}
                     <button
                         type="button"
                         onClick={() => void loadData()}
@@ -168,7 +212,34 @@ export default function AdminFacilityUsagePage() {
                         <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
                         Refresh Status
                     </button>
+                    </div>
                 </div>
+
+                {facilitySuccess && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">{facilitySuccess}</p>}
+                {isAdminPage && showAddFacility && (
+                    <form id="add-facility-form" onSubmit={addFacility} className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
+                        <div>
+                            <h2 className="text-xl font-bold text-[#0B1F3A]">Add Facility</h2>
+                            <p className="mt-1 text-sm text-[#64748B]">Register a facility before its occupancy sensor comes online.</p>
+                        </div>
+                        <fieldset disabled={savingFacility} className="grid gap-4 sm:grid-cols-2 disabled:opacity-60">
+                            <div>
+                                <label htmlFor="facility-name" className="text-sm font-semibold text-[#0B1F3A]">Facility name</label>
+                                <input id="facility-name" autoFocus required maxLength={120} value={facilityName} onChange={event => setFacilityName(event.target.value)} placeholder="e.g. Community Gym" className="mt-2 w-full rounded-xl border border-[#CBD5E1] px-4 py-3 text-[#0B1F3A] outline-none focus:border-[#00C4A7]" />
+                            </div>
+                            <div>
+                                <label htmlFor="facility-device-id" className="text-sm font-semibold text-[#0B1F3A]">Device ID</label>
+                                <input id="facility-device-id" required maxLength={100} pattern={'[A-Za-z0-9_\\-]+'} aria-describedby="facility-device-help" value={deviceId} onChange={event => setDeviceId(event.target.value)} placeholder="e.g. esp32-gym-01" className="mt-2 w-full rounded-xl border border-[#CBD5E1] px-4 py-3 text-[#0B1F3A] outline-none focus:border-[#00C4A7]" />
+                                <p id="facility-device-help" className="mt-2 text-xs text-[#64748B]">Use the same unique ID configured on the sensor. Letters, numbers, hyphens, and underscores are allowed.</p>
+                            </div>
+                        </fieldset>
+                        {facilityError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{facilityError}</p>}
+                        <div className="flex gap-3">
+                            <button type="submit" disabled={savingFacility} className="rounded-lg bg-[#00C4A7] px-4 py-2 font-semibold text-[#0B1F3A] disabled:opacity-50">{savingFacility ? 'Adding...' : 'Save Facility'}</button>
+                            <button type="button" disabled={savingFacility} onClick={() => { setShowAddFacility(false); setFacilityError(''); }} className="rounded-lg border border-[#E2E8F0] px-4 py-2 font-semibold text-[#0B1F3A] disabled:opacity-50">Cancel</button>
+                        </div>
+                    </form>
+                )}
 
                 <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="rounded-2xl border border-[#E2E8F0] bg-[#F3F4F6] p-6 shadow-sm">

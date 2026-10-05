@@ -20,6 +20,7 @@ function load(file, dependencies) {
 }
 
 async function main() {
+    const reporters = load('src/lib/incidentReporter.ts', {});
     const resolution = load('src/lib/incidentResolution.ts', {});
     const generator = load('src/lib/incidentResolutionPdf.ts', { 'server-only': {}, 'pdf-lib': require('pdf-lib'), '@/lib/incidentResolution': resolution });
     const archiveAccess = load('src/lib/incidentArchiveAccess.ts', {
@@ -36,6 +37,7 @@ async function main() {
         'next/server': { NextResponse: { json: (body, options) => Response.json(body, options) } },
         '@/lib/incidentResolution': resolution,
         '@/lib/incidentArchiveAccess': archiveAccess,
+        '@/lib/incidentReporter': reporters,
         '@/lib/incidentResolutionPdf': { createIncidentResolutionPdf: async input => { generated = input; return generator.createIncidentResolutionPdf(input); } },
         '@/lib/auth/staff': { requireStaff: async roles => {
             assert.deepEqual(Array.from(roles), ['Admin', 'Security']);

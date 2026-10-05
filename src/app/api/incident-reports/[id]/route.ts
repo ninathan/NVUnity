@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { resolveReporterLabel } from "@/lib/incidentReporter";
 import { parseCancellationReason } from "@/lib/cancellationReason";
 import { checkIncidentArchiveAccess } from "@/lib/incidentArchiveAccess";
 
@@ -40,22 +41,6 @@ function extractPhotos(value: unknown) {
             return "";
         })
         .filter(Boolean);
-}
-
-async function resolveReporterLabel(supabase: ReturnType<typeof createSupabaseAdminClient>, createdBy: string | null) {
-    if (!createdBy) return "System / mobile app";
-
-    try {
-        const { data, error } = await supabase.auth.admin.getUserById(createdBy);
-        if (error || !data.user) return createdBy.slice(0, 8);
-
-        const fullName = data.user.user_metadata?.full_name;
-        if (typeof fullName === "string" && fullName.trim()) return fullName.trim();
-        if (data.user.email) return data.user.email;
-        return createdBy.slice(0, 8);
-    } catch {
-        return createdBy.slice(0, 8);
-    }
 }
 
 function formatIncident(row: IncidentRow, reporterLabel: string) {
