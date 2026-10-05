@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
+import { CameraDevice, Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 
 function cameraError(error: unknown) {
   const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
@@ -17,6 +17,10 @@ function cameraError(error: unknown) {
   return `Unable to start the camera: ${message}`;
 }
 
+function defaultCamera(cameras: CameraDevice[]) {
+  return cameras.find(({ label }) => /front|user|facetime|selfie/i.test(label)) ?? cameras[0];
+}
+
 export default function ReservationQrScanner({
   active,
   onActiveChange,
@@ -30,6 +34,9 @@ export default function ReservationQrScanner({
 }) {
   const id = useId();
   const operations = useRef<Promise<void>>(Promise.resolve());
+  const selectedCameraIdRef = useRef("");
+  const [cameras, setCameras] = useState<CameraDevice[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState("");
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
   const scanned = useEffectEvent((code: string) => {
@@ -54,12 +61,21 @@ export default function ReservationQrScanner({
         if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
           throw new Error("Camera access requires HTTPS or localhost and a browser that supports camera access.");
         }
+        const availableCameras = await Html5Qrcode.getCameras();
+        if (availableCameras.length === 0) {
+          throw new Error("No camera was found. Connect or enable a webcam, then try again.");
+        }
+        const preferredCamera = availableCameras.find(({ id }) => id === selectedCameraIdRef.current)
+          ?? defaultCamera(availableCameras);
+        selectedCameraIdRef.current = preferredCamera.id;
+        setCameras(availableCameras);
+        setSelectedCameraId(preferredCamera.id);
         scanner = new Html5Qrcode(id, {
           formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
           verbose: false,
         });
         await scanner.start(
-          { facingMode: "environment" },
+          preferredCamera.id,
           {
             fps: 10,
             qrbox: (width, height) => {
@@ -111,6 +127,28 @@ export default function ReservationQrScanner({
           {active ? "Stop Scanner" : "Start Scanner"}
         </button>
       </div>
+      <label className="block text-sm font-semibold text-slate-200">
+        Camera
+        <select
+          value={selectedCameraId}
+          disabled={active || disabled}
+          onChange={(event) => {
+            selectedCameraIdRef.current = event.target.value;
+            setSelectedCameraId(event.target.value);
+          }}
+          className="mt-2 w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2 text-sm font-normal text-white outline-none focus:border-[#00C4A7] disabled:opacity-60"
+        >
+          {cameras.length === 0 ? (
+            <option value="">Camera options appear when scanning starts</option>
+          ) : (
+            cameras.map((camera, index) => (
+              <option key={camera.id} value={camera.id}>
+                {camera.label || `Camera ${index + 1}`}
+              </option>
+            ))
+          )}
+        </select>
+      </label>
       <div id={id} className="min-h-[320px] overflow-hidden rounded-[1.5rem] border border-white/10 bg-slate-950/40" />
       <p role={error ? "alert" : "status"} className="text-sm text-slate-200">
         {error || (active
