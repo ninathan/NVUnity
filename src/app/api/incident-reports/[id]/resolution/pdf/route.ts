@@ -1,4 +1,5 @@
 import { checkIncidentArchiveAccess } from "@/lib/incidentArchiveAccess";
+import { resolveReporterLabel } from "@/lib/incidentReporter";
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth/staff";
 import { createIncidentResolutionPdf } from "@/lib/incidentResolutionPdf";
@@ -36,9 +37,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             if (!incident) return NextResponse.json({ error: "Incident not found." }, { status: 404 });
             let reporterName = incident.is_anonymous ? "Anonymous resident" : "Resident";
             if (!incident.is_anonymous && incident.created_by) {
-                const { data: reporter, error: reporterError } = await access.supabase.auth.admin.getUserById(incident.created_by);
-                if (reporterError) throw reporterError;
-                reporterName = String(reporter.user?.user_metadata?.full_name || reporter.user?.email || "Resident");
+                reporterName = await resolveReporterLabel(access.supabase, incident.created_by);
             }
             const form = parseIncidentResolution(metadata.form);
             const safeForm = incident.is_anonymous ? { ...form, reporterContact: "", reporterAddress: "", relationship: "" } : form;

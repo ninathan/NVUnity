@@ -217,7 +217,13 @@ export async function PATCH(request: NextRequest) {
         const updates: Record<string, unknown> = {};
         const authUpdates: Record<string, unknown> = {};
 
-        if (body.fullName) updates.full_name = body.fullName.trim();
+        const metadataUpdates: Record<string, string> = {};
+        if (body.fullName) {
+            const fullName = body.fullName.trim();
+            if (!fullName) return NextResponse.json({ error: "Full name is required." }, { status: 400 });
+            updates.full_name = fullName;
+            metadataUpdates.full_name = fullName;
+        }
         if (body.unit) updates.unit = body.unit.trim();
         const nextRole = (body.role ?? existingUser.role ?? "").trim();
 
@@ -232,10 +238,9 @@ export async function PATCH(request: NextRequest) {
         if (body.phone) updates.phone = body.phone.trim();
         if (body.role) {
             updates.role = body.role.trim();
-            authUpdates.user_metadata = {
-                role: body.role.trim(),
-            };
+            metadataUpdates.role = body.role.trim();
         }
+        if (Object.keys(metadataUpdates).length > 0) authUpdates.user_metadata = metadataUpdates;
         if (body.status) updates.status = body.status;
         if (body.password) {
             if (body.password.length < 8) {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth/staff";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { resolveReporterLabels } from "@/lib/incidentReporter";
 
 type IncidentStatus = "Received" | "In Progress" | "Completed" | "Cancelled";
 
@@ -38,22 +38,6 @@ function extractPhotos(value: unknown) {
             return "";
         })
         .filter(Boolean);
-}
-
-async function resolveReporterLabel(supabase: ReturnType<typeof createSupabaseAdminClient>, createdBy: string | null) {
-    if (!createdBy) return "System / mobile app";
-
-    try {
-        const { data, error } = await supabase.auth.admin.getUserById(createdBy);
-        if (error || !data.user) return createdBy.slice(0, 8);
-
-        const fullName = data.user.user_metadata?.full_name;
-        if (typeof fullName === "string" && fullName.trim()) return fullName.trim();
-        if (data.user.email) return data.user.email;
-        return createdBy.slice(0, 8);
-    } catch {
-        return createdBy.slice(0, 8);
-    }
 }
 
 function formatIncident(row: IncidentRow, reporterLabel: string) {
@@ -96,12 +80,8 @@ export async function GET(request: Request) {
         }
 
         const rows = (data ?? []) as IncidentRow[];
-        const reporterLabels = new Map<string, string>();
         const uniqueCreatedBy = Array.from(new Set(rows.filter(row => !row.is_anonymous).map((row) => row.created_by).filter((value): value is string => Boolean(value))));
-
-        await Promise.all(uniqueCreatedBy.map(async (createdBy) => {
-            reporterLabels.set(createdBy, await resolveReporterLabel(supabase, createdBy));
-        }));
+        const reporterLabels = await resolveReporterLabels(supabase, uniqueCreatedBy);
 
         return NextResponse.json({
             incidents: rows.map((row) => formatIncident(row, row.created_by ? reporterLabels.get(row.created_by) ?? row.created_by.slice(0, 8) : "System / mobile app")),

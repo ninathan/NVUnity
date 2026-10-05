@@ -17,6 +17,7 @@ function load(file, dependencies) {
 }
 
 async function main() {
+    const reporters = load('src/lib/incidentReporter.ts', {});
     let denied = true;
     let touched = 0;
     const auth = { requireStaff: async () => denied ? { response: { status: 403 } } : { supabase: {
@@ -73,18 +74,18 @@ async function main() {
         assert.equal(result.body.policy.retention_years, years);
     }
     assert.equal(policyWrites, 3);
-    let dbCreated = false;
+    let reporterLookups = 0;
     const list = load('src/app/api/incident-reports/route.ts', {
         'next/server': next, '@/lib/auth/staff': { requireStaff: async () => ({ response: { status: 403 } }) },
-        '@/lib/supabase/admin': { createSupabaseAdminClient: () => { dbCreated = true; throw new Error(); } },
+        '@/lib/incidentReporter': { resolveReporterLabels: async () => { reporterLookups++; throw new Error('Unauthorized lookup'); } },
     });
     assert.equal((await list.GET({ url: 'https://example.test/api/incident-reports?archived=true' })).status, 403);
-    assert.equal(dbCreated, false);
+    assert.equal(reporterLookups, 0);
     let selectedFilter;
     let requestedRoles;
     const listWithData = load('src/app/api/incident-reports/route.ts', {
         'next/server': next,
-        '@/lib/supabase/admin': {},
+        '@/lib/incidentReporter': reporters,
         '@/lib/auth/staff': { requireStaff: async roles => {
             requestedRoles = Array.from(roles);
             const query = {

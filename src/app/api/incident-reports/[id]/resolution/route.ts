@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth/staff";
 import { createIncidentResolutionPdf } from "@/lib/incidentResolutionPdf";
+import { resolveReporterLabel } from "@/lib/incidentReporter";
 import { parseIncidentResolution } from "@/lib/incidentResolution";
 import { sendNotificationEmailSafely } from "@/lib/notifications/sendNotificationEmail";
 
@@ -70,7 +71,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
             ...form, reporterContact: "", reporterAddress: "", relationship: "", reporterSignature: "", dateSigned: "",
         } : form;
         const reporterName = incident.is_anonymous ? "Anonymous resident"
-            : String(reporter.user.user_metadata?.full_name || reporter.user.email || "Resident");
+            : await resolveReporterLabel(access.supabase, incident.created_by);
         const reportYear = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", year: "numeric" }).format(new Date(incident.created_at));
         const controlNumber = `INTR-HOA-${reportYear}-${id.slice(0, 8).toUpperCase()}`;
         const reportHash = createHash("sha256").update(JSON.stringify({ id, form: safeForm })).digest("hex");
