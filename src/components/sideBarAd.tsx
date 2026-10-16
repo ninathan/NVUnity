@@ -40,6 +40,7 @@ const AdminNavItems: NavItem[] = [
     { label: "Facility Usage", href: "/AdminPage/AdminFacilityUsage", icon: Activity },
     { label: "Vehicle Monitoring", href: "/AdminPage/AdminVehicle", icon: Car },
     { label: "User Management", href: "/AdminPage/AdminUserMng", icon: Users },
+    { label: "Employee Accounts", href: "/AdminPage/AdminEmployees", icon: Users },
     { label: "Reports & Analytics", href: "/AdminPage/AdminAnalytics", icon: BarChart3 },
     { label: "Audit Logs", href: "/AdminPage/AdminAuditLogs", icon: FileText },
     { label: "Announcements", href: "/AdminPage/AdminAnnounce", icon: Megaphone },
@@ -104,15 +105,15 @@ export const Sidebar = () => {
 
     return (
         <aside
-            className="w-72 m-h-screen flex flex-col justify-between p-4 border-r select-none"
+            className="sticky top-0 flex h-dvh w-72 shrink-0 flex-col overflow-hidden border-r p-4 select-none"
             style={{
                 background: "#0B1F3A", borderColor: "rgba(247, 249, 252, 0.05)",
             }}
         >
             {/* Top Section: Header & Navigation */}
-            <div className="space-y-6">
+            <div className="flex min-h-0 flex-1 flex-col gap-4">
                 {/* Branding Logo Block */}
-                <div className="flex items-center gap-3 px-2 py-3 border-b" style={{ borderColor: "rgba(247, 249, 252, 0.05)" }}>
+                <div className="flex shrink-0 items-center gap-3 px-2 py-3 border-b" style={{ borderColor: "rgba(247, 249, 252, 0.05)" }}>
                     <div
                         className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
                         style={{ background: "rgba(247, 249, 252, 0.1)" }}
@@ -136,7 +137,7 @@ export const Sidebar = () => {
                 </div>
 
                 {/* Navigation Link List */}
-                <nav className="space-y-1">
+                <nav aria-label="Portal navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
                     {navItems.map((item) => {
                         if (item.label === "Logout") return <LogoutButton key="logout" />;
                         const Icon = item.icon;
@@ -146,6 +147,7 @@ export const Sidebar = () => {
                             <Link
                                 key={item.href}
                                 href={item.href}
+                                aria-current={isActive ? "page" : undefined}
                                 className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all group"
                                 style={{
                                     background: isActive ? "#00C4A7" : "transparent",
@@ -166,7 +168,7 @@ export const Sidebar = () => {
 
             {/* Bottom Section: User Profile Card */}
             <div
-                className="pt-4 border-t flex items-center gap-3 px-2"
+                className="mt-4 shrink-0 pt-4 border-t flex items-center gap-3 px-2"
                 style={{ borderColor: "rgba(247, 249, 252, 0.08)" }}
             >
                 <div

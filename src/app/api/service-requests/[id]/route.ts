@@ -11,6 +11,8 @@ import { requireStaff } from "@/lib/auth/staff";
 // ============================================================
 
 export async function PATCH(req: Request, context: any) {
+  const access = await requireStaff(['Admin', 'Security']);
+  if (access.response) return access.response;
   const supabase = createSupabaseAdminClient();
   const supabaseServer = await createSupabaseServerClient();
 
@@ -502,6 +504,8 @@ export async function GET(
   _req: Request,
   context: any
 ) {
+  const access = await requireStaff(['Admin', 'Security']);
+  if (access.response) return access.response;
   const supabase = createSupabaseAdminClient();
 
   try {

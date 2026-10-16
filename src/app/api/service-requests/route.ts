@@ -3,6 +3,8 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { requireStaff } from '@/lib/auth/staff';
 
 export async function GET(req: Request) {
+  const access = await requireStaff(['Admin', 'Security']);
+  if (access.response) return access.response;
   const archiveView = new URL(req.url).searchParams.get('archived') === 'true';
   if (archiveView) {
     const auth = await requireStaff();
@@ -149,6 +151,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const access = await requireStaff();
+  if (access.response) return access.response;
   const supabase = createSupabaseAdminClient();
   try {
     const body = await req.json();

@@ -2,9 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReservationQrScanner from "@/components/ReservationQrScanner";
+import BookingInstructionsModal from "@/components/BookingInstructionsModal";
 import { validateReservationName, validateReservationPhone } from "@/lib/reservationValidation";
 import QRCode from "react-qr-code";
 import {
+  AlertCircle,
+  LoaderCircle,
+  QrCode,
   ArrowLeft,
   BadgeInfo,
   Building2,
@@ -17,7 +21,7 @@ import {
   Users,
 } from "lucide-react";
 
-import { getAvailableDurations, getOccupiedTimeSlots, getTodayDateInputValue, isBlockingReservation, parseTimeToMinutes, type OccupiedRange } from "@/lib/bookingAvailability";
+import { getAvailableDurations, getOccupiedTimeSlots, getTodayDateInputValue, getMinimumBookingDate, validateBookingDate, isBlockingReservation, parseTimeToMinutes, type OccupiedRange } from "@/lib/bookingAvailability";
 
 type KioskStep = "welcome" | "reserve" | "validate" | "confirmation";
 
@@ -125,10 +129,6 @@ const reservationTypeOptions: Array<{ label: string; value: ReservationType; des
   { label: "Resident", value: "Resident", description: "For homeowners or tenants" },
   { label: "Visitor", value: "Visitor", description: "For guests and outside visitors" },
 ];
-
-function isPastDate(dateValue: string) {
-  return dateValue < getTodayDateInputValue();
-}
 
 function extractReservationCode(inputValue: string) {
   const trimmedValue = inputValue.trim();
@@ -446,8 +446,9 @@ export default function KioskPage() {
     }
     setReservationError("");
 
-    if (isPastDate(selectedDate)) {
-      setReservationError("Please choose today or a future date for your reservation.");
+    const dateError = validateBookingDate(selectedFacility.name, selectedDate);
+    if (dateError) {
+      setReservationError(dateError);
       return;
     }
 
@@ -517,6 +518,7 @@ export default function KioskPage() {
 
     setValidationCode(normalizedCode);
     setValidationLoading(true);
+    setValidationResult(null);
     setValidationMessage("");
 
     try {
@@ -735,6 +737,7 @@ function ValidateReservationStep({
                   </button>
                   <button
                     type="button"
+                    disabled={validationLoading}
                     onClick={() => {
                       setValidationCode("");
                       setValidationMessage("");
@@ -748,29 +751,56 @@ function ValidateReservationStep({
               </div>
             </div>
 
-            <div className="space-y-4 rounded-[2rem] border border-white/10 bg-white/5 p-5">
-              <h2 className="text-lg font-bold text-white">Validation Result</h2>
-
-              {validationMessage ? (
-                <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4 text-sm text-slate-200">{validationMessage}</div>
-              ) : (
-                <div className="rounded-2xl border border-dashed border-white/10 bg-slate-950/30 p-4 text-sm text-slate-300">
-                  Scan a QR code or enter a reservation code to verify the booking.
-                </div>
-              )}
-
-              {validationResult ? (
-                <div className="space-y-3 rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-slate-100">
-                  <p><span className="font-semibold text-white">Code:</span> {validationResult.reservation_code}</p>
-                  <p><span className="font-semibold text-white">Facility:</span> {validationResult.facility_name}</p>
-                  <p><span className="font-semibold text-white">Date:</span> {formatReservationDate(validationResult.reservation_date)}</p>
-                  <p><span className="font-semibold text-white">Time:</span> {formatReservationRange(validationResult.reservation_time, validationResult.reservation_end_time)}</p>
-                  <p><span className="font-semibold text-white">Type:</span> {validationResult.reservation_type}</p>
-                  <p><span className="font-semibold text-white">Total:</span> {formatCurrency(validationResult.total_price)}</p>
-                  <p><span className="font-semibold text-white">Status:</span> {validationResult.status}</p>
-                </div>
-              ) : null}
-            </div>
+            <section aria-labelledby="validation-result-heading" aria-busy={validationLoading} className="min-w-0 overflow-hidden rounded-[2rem] border border-white/10 bg-slate-900/50 shadow-xl">
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-6">
+                <h2 id="validation-result-heading" className="text-base font-bold text-white">Validation result</h2>
+                <Shield className="h-5 w-5 text-slate-400" aria-hidden="true" />
+              </div>
+              <div role="status" aria-live="polite" aria-atomic="true">
+                {validationLoading ? (
+                  <div className="flex min-h-72 flex-col items-center justify-center px-6 py-10 text-center">
+                    <div className="rounded-2xl bg-teal-400/10 p-4"><LoaderCircle className="h-8 w-8 animate-spin text-teal-300 motion-reduce:animate-none" aria-hidden="true" /></div>
+                    <h3 className="mt-5 text-xl font-bold text-white">Checking reservation</h3>
+                    <p className="mt-2 max-w-xs text-sm leading-6 text-slate-300">Please wait while we verify your booking details.</p>
+                  </div>
+                ) : validationResult ? (
+                  <div>
+                    <div className="flex items-center gap-3 border-b border-emerald-300/15 bg-emerald-400/10 px-5 py-5 sm:px-6">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-300 text-slate-950"><CheckCircle className="h-6 w-6" aria-hidden="true" /></span>
+                      <div><h3 className="text-lg font-bold text-emerald-200">Reservation verified</h3><p className="mt-0.5 text-sm text-slate-200">Your booking details are shown below.</p></div>
+                    </div>
+                    <div className="space-y-5 p-5 sm:p-6">
+                      <div>
+                        <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400"><Building2 className="h-4 w-4" aria-hidden="true" />Facility</p>
+                        <h3 className="mt-2 break-words text-2xl font-bold leading-tight tracking-tight text-white">{validationResult.facility_name}</h3>
+                        <span className={`mt-3 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${validationResult.status === 'Confirmed' ? 'border-emerald-300/25 bg-emerald-300/10 text-emerald-200' : validationResult.status === 'Cancelled' ? 'border-rose-300/25 bg-rose-300/10 text-rose-200' : 'border-amber-300/25 bg-amber-300/10 text-amber-200'}`}><span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />{validationResult.status}</span>
+                      </div>
+                      <dl className="space-y-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+                        <div className="flex items-start gap-3"><Calendar className="mt-0.5 h-5 w-5 shrink-0 text-teal-300" aria-hidden="true" /><div><dt className="text-xs font-medium text-slate-400">Reservation date</dt><dd className="mt-1 text-base font-semibold text-white">{formatReservationDate(validationResult.reservation_date)}</dd></div></div>
+                        <div className="flex items-start gap-3 border-t border-white/10 pt-4"><Clock className="mt-0.5 h-5 w-5 shrink-0 text-teal-300" aria-hidden="true" /><div><dt className="text-xs font-medium text-slate-400">Reserved time</dt><dd className="mt-1 text-base font-semibold text-white">{formatReservationRange(validationResult.reservation_time, validationResult.reservation_end_time)}</dd></div></div>
+                      </dl>
+                      <dl className="grid grid-cols-2 gap-4">
+                        <div><dt className="text-xs font-medium text-slate-400">Reservation type</dt><dd className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-slate-100"><Users className="h-4 w-4 text-slate-400" aria-hidden="true" />{validationResult.reservation_type}</dd></div>
+                        <div className="text-right"><dt className="text-xs font-medium text-slate-400">Booking total</dt><dd className="mt-1 text-xl font-bold tabular-nums text-white">{formatCurrency(validationResult.total_price)}</dd></div>
+                      </dl>
+                      <div className="border-t border-dashed border-white/20 pt-4"><p className="text-xs font-medium text-slate-400">Reservation code</p><p className="mt-1.5 break-all font-mono text-sm font-semibold tracking-wide text-slate-200">{validationResult.reservation_code}</p></div>
+                    </div>
+                  </div>
+                ) : validationMessage ? (
+                  <div className="px-6 py-9 text-center">
+                    <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-300/10 text-amber-200"><AlertCircle className="h-7 w-7" aria-hidden="true" /></span>
+                    <h3 className="mt-5 text-xl font-bold text-white">Unable to verify</h3><p className="mt-3 break-words text-sm leading-6 text-amber-100">{validationMessage}</p>
+                    <p className="mt-4 text-sm leading-6 text-slate-400">Check the reservation code and try again, or ask the HOA office for help.</p>
+                  </div>
+                ) : (
+                  <div className="flex min-h-72 flex-col items-center justify-center px-6 py-10 text-center">
+                    <span className="rounded-2xl border border-white/10 bg-white/5 p-4"><QrCode className="h-9 w-9 text-slate-300" aria-hidden="true" /></span>
+                    <h3 className="mt-5 text-xl font-bold text-white">Ready to verify</h3><p className="mt-2 max-w-xs text-sm leading-6 text-slate-400">Scan your QR code or enter your reservation code. Your booking details will appear here.</p>
+                  </div>
+                )}
+              </div>
+              {!validationLoading && validationResult && <div className="border-t border-white/10 px-5 pb-5 pt-4 sm:px-6"><button type="button" onClick={() => { setValidationCode(''); setValidationMessage(''); setValidationResult(null); document.getElementById('reservation-validation-code')?.focus(); }} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300"><RefreshCw className="h-4 w-4" aria-hidden="true" />Validate another reservation</button></div>}
+            </section>
           </div>
         </div>
       </div>
@@ -853,6 +883,7 @@ function ReserveFacilitiesStep({
               <p className="text-sm text-slate-300">Choose an available facility and time slot</p>
             </div>
           </div>
+          <BookingInstructionsModal />
 
 {/* Available Facilities */}
           <div>
@@ -865,7 +896,11 @@ function ReserveFacilitiesStep({
                   <button
                     key={facility.name}
                     type="button"
-                    onClick={() => setSelectedFacility(facility)}
+                    onClick={() => {
+                      setSelectedFacility(facility);
+                      const minimumDate = getMinimumBookingDate(facility.name);
+                      if (selectedDate < minimumDate) setSelectedDate(minimumDate);
+                    }}
                     className={`w-full text-left p-4 rounded-2xl border transition-all ${isSelected
                       ? "bg-[#00C4A7]/15 border-[#00C4A7]/60"
                       : "bg-slate-800/35 border-slate-700/60 hover:border-[#00C4A7]/35"
@@ -1109,15 +1144,22 @@ function ReserveFacilitiesStep({
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-[#0B1F3A]">Reservation Date *</label>
+              <label htmlFor="booking-date" className="text-sm font-semibold text-[#0B1F3A]">Reservation Date *</label>
               <input
                 required
+                id="booking-date"
+                aria-describedby="booking-date-help"
                 value={selectedDate}
                 onChange={(event) => setSelectedDate(event.target.value)}
                 type="date"
-                min={getTodayDateInputValue()}
+                min={getMinimumBookingDate(selectedFacility.name)}
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-[#00C4A7] focus:bg-white transition-all"
               />
+              <p id="booking-date-help" className="text-xs text-slate-500">
+                {selectedFacility.name === "Basketball Court"
+                  ? "Same-day bookings are allowed for the Basketball Court, subject to availability."
+                  : "Book for tomorrow or later. Same-day bookings are not allowed for this facility."}
+              </p>
             </div>
             {/* <div className="space-y-2">
               <label className="text-sm font-semibold text-[#0B1F3A]">Time Slot *</label>

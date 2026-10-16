@@ -1,4 +1,8 @@
 "use client";
+
+import IncidentLinks from '@/components/IncidentLinks';
+import EmployeeUpdateReviews from '@/components/EmployeeUpdateReviews';
+import IncidentResponderAssignment from '@/components/IncidentResponderAssignment';
 import IncidentReportPdfActions from "@/components/IncidentReportPdfActions";
 
 import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
@@ -142,7 +146,7 @@ export default function Page() {
     const [currentPage, setCurrentPage] = useState(1);
     const [pendingCancellation, setPendingCancellation] = useState<IncidentReport | null>(null);
     const [cancellationError, setCancellationError] = useState("");
-    const [resolutionIncident, setResolutionIncident] = useState<IncidentReport | null>(null);
+    const [resolutionIncident, setResolutionIncident] = useState<(IncidentReport & { responderUpdateId?: string }) | null>(null);
     const [archiveView, setArchiveView] = useState(false);
     const loadSequence = useRef({ value: 0 });
 
@@ -306,6 +310,10 @@ export default function Page() {
                     if (value === archiveView) return;
                     setArchiveView(value); setCurrentPage(1); setLoading(true); setIncidents([]); setSelectedIncident(null); setMapIncident(null);
                 }} />
+                {/* {!archiveView && <EmployeeUpdateReviews source="incident" onReviewed={() => {}} onApprove={update => {
+                    const incident = incidents.find(item => item.id === update.request_id);
+                    if (incident) setResolutionIncident({ ...incident, responderUpdateId: update.id });
+                }} />} */}
                 <CancellationRequestsPanel type="incident" onReviewed={request => {
                     if (request.status !== "Approved") return;
                     setIncidents(current => current.map(item => item.id === request.target_id ? { ...item, status: "Cancelled", cancellation_reason: request.review_note || request.reason } : item));
@@ -462,12 +470,30 @@ export default function Page() {
             </main>
 
             {selectedIncident && (
-                <DetailsModal
+                <DetailsModal key={selectedIncident.id}
+                    onOpenRelated={async id => {
+                        try {
+                            const response = await fetch(`/api/incident-reports/${id}`, { cache: 'no-store' });
+                            const result = await response.json(); if (!response.ok) throw new Error(result.error);
+                            setSelectedIncident(result.incident);
+                        } catch (e) { setError(e instanceof Error ? e.message : 'Unable to open incident.'); }
+                    }}
+                    onLinksChanged={() => {
+                        void loadIncidents();
+                        const id = selectedIncident.id;
+                        void (async () => {
+                            try {
+                                const response = await fetch(`/api/incident-reports/${id}`, { cache: 'no-store' });
+                                const result = await response.json(); if (!response.ok) throw new Error(result.error);
+                                setSelectedIncident(current => current?.id === id ? result.incident : current);
+                            } catch (e) { setError(e instanceof Error ? e.message : 'Refresh incident details to see the latest status.'); }
+                        })();
+                    }}
                     incident={selectedIncident}
                     onClose={() => setSelectedIncident(null)}
                     onChangeStatus={updateStatus}
                     onOpenGeofence={setMapIncident}
-                    onOpenResolution={setResolutionIncident}
+                    onOpenResolution={(incident, responderUpdateId) => setResolutionIncident({ ...incident, responderUpdateId })}
                     savingId={savingId}
                     onRetentionChange={fields => {
                         setIncidents(current => current.map(item => item.id === fields.id ? { ...item, ...fields } : item));
@@ -485,11 +511,12 @@ export default function Page() {
                 <GeofenceModal incident={mapIncident} onClose={() => setMapIncident(null)} onOpenDetails={setSelectedIncident} />
             )}
             {pendingCancellation && <CancellationReasonModal reference={pendingCancellation.incident_code} saving={savingId === pendingCancellation.id} error={cancellationError} onClose={() => setPendingCancellation(null)} onConfirm={reason => void updateStatus(pendingCancellation.id, "Cancelled", reason)} />}
-            {resolutionIncident && <IncidentResolutionModal key={resolutionIncident.id} incident={resolutionIncident} onClose={() => setResolutionIncident(null)} onResolved={() => {
+            {resolutionIncident && <IncidentResolutionModal key={`${resolutionIncident.id}:${resolutionIncident.responderUpdateId || "manual"}`} responderUpdateId={resolutionIncident.responderUpdateId} incident={resolutionIncident} onClose={() => setResolutionIncident(null)} onResolved={() => {
                 setIncidents(current => current.map(item => item.id === resolutionIncident.id ? { ...item, status: "Completed" } : item));
                 setSelectedIncident(current => current?.id === resolutionIncident.id ? { ...current, status: "Completed" } : current);
                 setMapIncident(current => current?.id === resolutionIncident.id ? { ...current, status: "Completed" } : current);
                 setResolutionIncident(current => current ? { ...current, status: "Completed" } : current);
+                void loadIncidents();
             }} />}
         </div>
     );
@@ -504,16 +531,19 @@ function MetricCard({ label, value }: { label: string; value: number }) {
     );
 }
 
-function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, onOpenResolution, savingId, onReviewed, onRetentionChange }: {
+function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, onOpenResolution, savingId, onReviewed, onRetentionChange, onOpenRelated, onLinksChanged }: {
+    onOpenRelated: (id: string) => void;
+    onLinksChanged: () => void;
     onRetentionChange: (fields: IncidentRetentionFields) => void;
     incident: IncidentReport;
     onClose: () => void;
     onChangeStatus: (id: string, status: IncidentStatus) => Promise<void>;
     onOpenGeofence: (incident: IncidentReport) => void;
-    onOpenResolution: (incident: IncidentReport) => void;
+    onOpenResolution: (incident: IncidentReport, responderUpdateId?: string) => void;
     savingId: string | null;
     onReviewed: (request: import("@/lib/cancellation").CancellationRequest) => void;
 }) {
+    const [primaryLink, setPrimaryLink] = useState<string | null>(null);
     const coordinates = parseCoordinates(incident.location_coordinates);
     const position = mapPosition(coordinates);
     const statusStyle = statusStyles[incident.status];
@@ -539,6 +569,9 @@ function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, onOpe
 
                 <div className="grid gap-6 p-6 lg:grid-cols-[1.15fr_0.85fr]">
                     <div className="space-y-6">
+                        <IncidentLinks incidentId={incident.id} status={incident.status} archived={!!incident.archived_at} onOpen={onOpenRelated} onChanged={onLinksChanged} onGroupLoaded={setPrimaryLink} />
+                        {!primaryLink && <><EmployeeUpdateReviews key={`updates:${incident.id}:${incident.status}`} requestId={incident.id} source="incident" onReviewed={() => {}} onApprove={update => onOpenResolution(incident, update.id)} />
+                        <IncidentResponderAssignment key={`responder:${incident.id}`} incidentId={incident.id} status={incident.status} archived={!!incident.archived_at} /></>}
                         <IncidentRetentionDetails key={incident.id} incident={incident} onChange={onRetentionChange} />
                         <div className="grid gap-4 sm:grid-cols-2">
                             <InfoCard label="Reported By" value={incident.reporter_label} />
@@ -560,7 +593,7 @@ function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, onOpe
                                         key={statusOption}
                                         type="button"
                                         onClick={() => void onChangeStatus(incident.id, statusOption)}
-                                        disabled={savingId === incident.id && statusOption === incident.status}
+                                        disabled={!!primaryLink || (savingId === incident.id && statusOption === incident.status)}
                                         className={`rounded-full border px-3 py-2 text-xs font-bold transition-colors ${statusOption === incident.status ? `${statusStyles[statusOption].bg} ${statusStyles[statusOption].text}` : "border-[#E2E8F0] bg-white text-[#0B1F3A] hover:bg-[#F8FAFC]"}`}
                                     >
                                         {statusOption === "Completed" ? incident.status === "Completed" ? "Resolved" : "Resolve" : statusOption}
@@ -573,7 +606,7 @@ function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, onOpe
                         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
                             <h3 className="text-sm font-semibold uppercase tracking-wider text-[#64748B]">HOA Incident Report</h3>
                             <p className="mt-2 text-sm text-slate-600">Complete the separate report form, generate its PDF, and email it to the reporter.</p>
-                            <button type="button" onClick={() => onOpenResolution(incident)} className="mt-3 rounded-lg bg-[#0B1F3A] px-4 py-2 text-sm font-semibold text-white">
+                            <button type="button" disabled={!!primaryLink} onClick={() => onOpenResolution(incident)} className="mt-3 rounded-lg bg-[#0B1F3A] px-4 py-2 text-sm font-semibold text-white">
                                 {incident.status === "Completed" ? "View or email report" : "Prepare resolution report"}
                             </button>
                             <IncidentReportPdfActions key={incident.id} incidentId={incident.id} />

@@ -1,4 +1,5 @@
 import { checkStaffSession } from '@/lib/auth/sessionTimeout';
+import { employeeAccessError } from '@/lib/auth/employeeAccessError';
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -29,8 +30,21 @@ export async function proxy(request: NextRequest) {
     const isAdmin = pathname === "/AdminPage" || pathname.startsWith("/AdminPage/");
     const isSecurity = pathname === "/SecurityPage" || pathname.startsWith("/SecurityPage/");
     const isAdminApi = pathname === "/api/admin" || pathname.startsWith("/api/admin/");
+    const isEmployee = pathname === '/EmployeePage' || pathname.startsWith('/EmployeePage/');
+    const isEmployeeApi = pathname === '/api/employee' || pathname.startsWith('/api/employee/');
+    const employeeLogin = '/EmployeePage/Login';
     const isCancellationApi = pathname === "/api/admin/cancellation-requests" || pathname.startsWith("/api/admin/cancellation-requests/");
-    if (pathname === LOGIN || pathname === LOGIN + "/" || (!isAdmin && !isSecurity && !isAdminApi)) {
+    // These incident APIs are shared by the Admin and Security portals.
+    // Keep the allowlist exact so other employee/admin APIs stay protected.
+    const incidentApiMethods: Record<string, string[]> = {
+        '/api/admin/incident-responders': ['GET'],
+        '/api/admin/incident-assignments': ['GET', 'POST'],
+        '/api/admin/incident-updates': ['GET', 'PATCH'],
+        '/api/admin/incident-links': ['GET'],
+    };
+    const isSharedIncidentApi = incidentApiMethods[pathname.replace(/\/$/, '')]?.includes(request.method) === true;
+    if (pathname === LOGIN || pathname === LOGIN + "/" || pathname === employeeLogin || pathname === employeeLogin + '/'
+        || (!isAdmin && !isSecurity && !isAdminApi && !isEmployee && !isEmployeeApi)) {
         return response;
     }
 
@@ -39,7 +53,7 @@ export async function proxy(request: NextRequest) {
         nextResponse.headers.set("Cache-Control", "private, no-store, max-age=0");
         return nextResponse;
     }
-    function denied(status: number, destination = LOGIN) {
+    function denied(status: number, destination = isEmployee || isEmployeeApi ? employeeLogin : LOGIN) {
         if (isApi) return finish(NextResponse.json({ error: status === 401 ? "Please sign in." : "Access denied." }, { status }));
         return finish(NextResponse.redirect(new URL(destination, request.url)));
     }
@@ -66,6 +80,13 @@ export async function proxy(request: NextRequest) {
         const { data: { user }, error } = await supabase.auth.getUser();
         if (error || !user) return denied(401);
 
+        if (isEmployee || isEmployeeApi) {
+            const { data: employee, error: employeeError } = await supabase.rpc('get_employee_portal_profile');
+            if (employeeError) return finish(NextResponse.json({ error: employeeAccessError(employeeError.code) }, { status: 503 }));
+            if (!employee) return denied(403, employeeLogin + '?reason=access');
+            return finish(response);
+        }
+
         const { data: staff, error: staffError } = await createSupabaseAdminClient()
             .from("admin_users").select("role, status").eq("auth_user_id", user.id).single();
         if (staffError || !staff || staff.status !== "Active") return denied(403);
@@ -77,7 +98,7 @@ export async function proxy(request: NextRequest) {
             return denied(401, LOGIN + '?reason=timeout');
         }
         const expectedRole = isSecurity ? "Security" : "Admin";
-        if (!isCancellationApi && staff.role !== expectedRole) {
+        if (!isCancellationApi && !isSharedIncidentApi && staff.role !== expectedRole) {
             return denied(403, staff.role === "Admin" ? "/AdminPage/AdminDashboard" : "/SecurityPage/SecurityDashboard");
         }
         return finish(response);
@@ -88,5 +109,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-    matcher: ["/api/:path*", "/AdminPage/:path*", "/SecurityPage/:path*"],
+    matcher: ["/api/:path*", "/AdminPage/:path*", "/SecurityPage/:path*", "/EmployeePage/:path*"],
 };
