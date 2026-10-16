@@ -41,8 +41,8 @@ function PeopleFields({ title, people, onChange }: { title: string; people: Repo
   </div>;
 }
 
-export default function IncidentResolutionModal({ incident, onClose, onResolved }: {
-  incident: Incident; onClose: () => void; onResolved: () => void;
+export default function IncidentResolutionModal({ incident, onClose, onResolved, responderUpdateId }: {
+  incident: Incident; responderUpdateId?: string; onClose: () => void; onResolved: () => void;
 }) {
   const [form, setForm] = useState<IncidentResolution>(() => ({
     ...createEmptyResolution(incident.incident_type, incident.description, incident.photos.length > 0),
@@ -88,7 +88,7 @@ export default function IncidentResolutionModal({ incident, onClose, onResolved 
     setMessage("");
     try {
       const response = await fetch(`/api/incident-reports/${incident.id}/resolution`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ form }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ form, responder_update_id: responderUpdateId }),
       });
       const payload = await response.json();
       if (payload.status === "Completed") onResolved();
@@ -110,6 +110,7 @@ export default function IncidentResolutionModal({ incident, onClose, onResolved 
         <button type="button" onClick={onClose} disabled={sending} className="rounded-lg border border-slate-300 px-3 py-1 text-sm text-slate-700 disabled:opacity-50">Close</button>
       </div>
       <form onSubmit={event => void submit(event)} className="overflow-y-auto p-5">
+        {responderUpdateId && <p className="mb-4 rounded-lg bg-teal-50 p-3 text-sm text-teal-900">Submitting this report approves the responder's completion update and resolves the incident.</p>}
         <div className="mb-5 rounded-xl border border-slate-200 bg-white p-4 text-center text-sm text-slate-700">
           <p className="font-bold text-[#0B1F3A]">NORTHVIEW 2 HOMEOWNERS ASSOCIATION, INC.</p>
           <p>Batasan Hills, Quezon City, Metro Manila</p>

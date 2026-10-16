@@ -383,6 +383,13 @@ const AdminUserMngPage = () => {
                     </div>
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                    <InfoCard className="bg-[#F3F4F6] border border-[#E2E8F0] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]" title="Total Users" value={metrics.totalUsers} />
+                    <InfoCard className="bg-[#F3F4F6] border border-[#E2E8F0] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]" title="Active Accounts" value={metrics.activeUsers} />
+                    <InfoCard className="bg-[#F3F4F6] border border-[#E2E8F0] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]" title="New This Month" value={metrics.newUsersThisMonth} />
+                    <InfoCard className="bg-[#F3F4F6] border border-[#E2E8F0] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]" title="Resident Accounts" value={metrics.residentUsers} />
+                </div>
+
                 {pageError && (
                     <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
                         {pageError}
@@ -479,12 +486,7 @@ const AdminUserMngPage = () => {
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                    <InfoCard className="bg-[#F3F4F6] border border-[#E2E8F0] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]" title="Total Users" value={metrics.totalUsers} />
-                    <InfoCard className="bg-[#F3F4F6] border border-[#E2E8F0] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]" title="Active Accounts" value={metrics.activeUsers} />
-                    <InfoCard className="bg-[#F3F4F6] border border-[#E2E8F0] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]" title="New This Month" value={metrics.newUsersThisMonth} />
-                    <InfoCard className="bg-[#F3F4F6] border border-[#E2E8F0] shadow-sm [&_p:first-of-type]:text-lg [&_p:first-of-type]:text-[#0B1F3A]" title="Resident Accounts" value={metrics.residentUsers} />
-                </div>
+                
             </div>
 
             {isModalOpen && (

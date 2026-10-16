@@ -3,6 +3,8 @@
 import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
 import CancellationReasonModal from "@/components/CancellationReasonModal";
 import { ServiceRequestRetention } from "@/components/ServiceRequestRetention";
+import ServiceRequestAssignment from "@/components/ServiceRequestAssignment";
+import EmployeeUpdateReviews from "@/components/EmployeeUpdateReviews";
 
 import React from 'react'
 import { useState, useEffect } from 'react'
@@ -252,6 +254,12 @@ const page = () => {
                 <ServiceRequestRetention archived={archiveView} onViewChange={value => {
                     setArchiveView(value); setRequests([]); setSelectedRequest(null);
                 }} />
+                <EmployeeUpdateReviews onReviewed={result => {
+                    if (!result.approved) return;
+                    const status = normalizeStatus(result.status) as ServiceRequest['status'];
+                    setRequests(current => current.map(item => item.id === result.request_id && item.source === result.source ? { ...item, status } : item));
+                    setSelectedRequest(current => current?.id === result.request_id && current.source === result.source ? { ...current, status } : current);
+                }} />
                 {/* Details modal */}
                 {selectedRequest && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setSelectedRequest(null)}>
@@ -304,6 +312,16 @@ const page = () => {
                                 <p className="text-sm text-gray-700 mt-1">{selectedRequest.description || 'No description provided.'}</p>
                             </div>
                             {normalizeStatus(selectedRequest.status) === "Cancelled" && selectedRequest.cancellation_reason && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800"><strong>Cancellation reason:</strong> {selectedRequest.cancellation_reason}</p>}
+                            <div className="my-4"><EmployeeUpdateReviews key={`updates:${selectedRequest.source}:${selectedRequest.id}`} requestId={selectedRequest.id} source={selectedRequest.source || 'public'} onReviewed={result => {
+                                if (result.approved) {
+                                    setRequests(prev => prev.map(r => r.id === result.request_id && (r.source || 'public') === result.source ? { ...r, status: normalizeStatus(result.status) as ServiceRequest['status'] } : r));
+                                    setSelectedRequest(prev => prev && prev.id === result.request_id ? { ...prev, status: normalizeStatus(result.status) as ServiceRequest['status'] } : prev);
+                                }
+                            }} /></div>
+                            <ServiceRequestAssignment key={`${selectedRequest.source}:${selectedRequest.id}`}
+                                requestId={selectedRequest.id} source={selectedRequest.source || 'public'}
+                                category={selectedRequest.request_type || ''} status={selectedRequest.status}
+                                archived={Boolean(selectedRequest.archived_at)} />
                             {normalizeStatus(selectedRequest.status) !== "Cancelled" && <button type="button" onClick={() => { setPendingCancellation(selectedRequest); setCancellationError(""); }} disabled={savingCancellation} className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">Cancel service request</button>}
                             <div className="mt-4"><CancellationRequestsPanel type="request" targetId={selectedRequest.id} onReviewed={request => {
                                 if (request.status !== "Approved") return;

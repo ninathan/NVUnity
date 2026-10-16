@@ -52,8 +52,17 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         if (archiveError) return archiveError;
 
         let form;
-        try { form = parseIncidentResolution((await request.json()).form); }
+        let responderUpdateId: string | undefined;
+        try {
+            const body = await request.json();
+            form = parseIncidentResolution(body.form);
+            if (body.responder_update_id != null) {
+                if (typeof body.responder_update_id !== 'string' || !UUID.test(body.responder_update_id)) throw new Error('Invalid responder update.');
+                responderUpdateId = body.responder_update_id;
+            }
+        }
         catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid incident report form." }, { status: 400 }); }
+
 
         const { data: incident, error: incidentError } = await access.supabase.from("incident_reports")
             .select("id,incident_code,incident_type,occurred_at,location,description,created_at,created_by,is_anonymous,status")
@@ -76,6 +85,21 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const controlNumber = `INTR-HOA-${reportYear}-${id.slice(0, 8).toUpperCase()}`;
         const reportHash = createHash("sha256").update(JSON.stringify({ id, form: safeForm })).digest("hex");
 
+        const resolutionClient = access.supabase;
+        async function finalizeIncident() {
+            if (responderUpdateId) {
+                const { error } = await resolutionClient.rpc('review_incident_work', {
+                    p_update_id: responderUpdateId, p_approve: true, p_note: 'Verified through the incident resolution report.', p_incident_id: id,
+                });
+                if (error) return NextResponse.json({ error: error.message }, { status: error.code === '42501' ? 403 : 409 });
+            } else if (incident!.status !== 'Completed') {
+                const { data: updated, error } = await resolutionClient.from('incident_reports').update({ status: 'Completed' }).eq('id', id)
+                    .in('status', ['Received', 'In Progress']).select('id').maybeSingle();
+                if (error || !updated) return NextResponse.json({ error: 'Incident status changed. Refresh and try again.' }, { status: 409 });
+            }
+            return null;
+        }
+
         const { data: alreadySent, error: sentError } = await access.supabase.from("notification_logs")
             .select("id")
             .eq("category", "incident-resolution-report").eq("status", "sent")
@@ -83,26 +107,16 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
             .limit(1).maybeSingle();
         if (sentError) throw sentError;
         if (alreadySent) {
-            if (incident.status !== "Completed") {
-                const { data: updated, error: updateError } = await access.supabase.from("incident_reports")
-                    .update({ status: "Completed" }).eq("id", id)
-                    .in("status", ["Received", "In Progress"])
-                    .select("id").maybeSingle();
-                if (updateError || !updated) return NextResponse.json({ error: "Incident status changed. Refresh and try again." }, { status: 409 });
-            }
+            const finalizeError = await finalizeIncident();
+            if (finalizeError) return finalizeError;
             return NextResponse.json({ status: "Completed", sent: true, alreadySent: true, controlNumber });
         }
 
         const preparedAt = new Date().toISOString();
         const pdf = await createIncidentResolutionPdf({ incident, form: safeForm, reporterName, reportControlNumber: controlNumber, preparedAt });
 
-        if (incident.status !== "Completed") {
-            const { data: updated, error: updateError } = await access.supabase.from("incident_reports")
-                .update({ status: "Completed" }).eq("id", id)
-                .in("status", ["Received", "In Progress"])
-                .select("id").maybeSingle();
-            if (updateError || !updated) return NextResponse.json({ error: "Incident status changed. Refresh and try again." }, { status: 409 });
-        }
+        const finalizeError = await finalizeIncident();
+        if (finalizeError) return finalizeError;
 
         try {
             await sendNotificationEmailSafely({

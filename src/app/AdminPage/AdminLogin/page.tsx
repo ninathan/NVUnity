@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import Link from "next/link";
 import { Shield, Eye, EyeOff, Lock, Mail, AlertCircle, ChevronRight, Building2 } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { isNvunityEmail } from "@/lib/auth/emailDomain";
@@ -394,6 +395,7 @@ export default function AdminLoginPage() {
                             )}
                         </button>
                     </form>
+                    <Link href="/EmployeePage/Login" className="mt-5 block text-center text-sm font-semibold text-teal-700">Employee sign in</Link>
 
                     {/* Security note */}
                     <div

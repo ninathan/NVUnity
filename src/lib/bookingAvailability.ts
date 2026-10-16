@@ -15,9 +15,32 @@ export function isBlockingReservation(status: string): boolean {
   return !["cancelled", "canceled", "rejected"].includes(status.trim().toLowerCase());
 }
 
-export function getTodayDateInputValue() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+export function getTodayDateInputValue(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(now);
+  const value = (type: string) => parts.find(part => part.type === type)?.value;
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+
+export function getMinimumBookingDate(facilityName: string, now = new Date()) {
+  const today = getTodayDateInputValue(now);
+  if (facilityName !== "Multipurpose Hall" && facilityName !== "Second Floor Clubhouse") return today;
+  const tomorrow = new Date(`${today}T00:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  return tomorrow.toISOString().slice(0, 10);
+}
+
+export function validateBookingDate(facilityName: string, date: string, now = new Date()): string {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    return "Please choose a valid reservation date.";
+  }
+  if (date < getTodayDateInputValue(now)) return "Please choose today or a future date for your reservation.";
+  if (date < getMinimumBookingDate(facilityName, now)) {
+    return `${facilityName} does not allow same-day bookings. Please choose tomorrow or a later date.`;
+  }
+  return "";
 }
 
 export function getOccupiedTimeSlots(reservations: {

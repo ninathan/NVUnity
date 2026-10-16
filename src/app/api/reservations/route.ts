@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { validateReservationName, validateReservationPhone } from "@/lib/reservationValidation";
-import { getOccupiedTimeSlots, parseTimeToMinutes } from "@/lib/bookingAvailability";
+import { getOccupiedTimeSlots, parseTimeToMinutes, validateBookingDate } from "@/lib/bookingAvailability";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sendNotificationEmailSafely } from "@/lib/notifications/sendNotificationEmail";
 import { requireStaff } from "@/lib/auth/staff";
@@ -186,6 +186,11 @@ export async function POST(request: NextRequest) {
 
         if (!FACILITY_NAMES.has(facilityName)) {
             return NextResponse.json({ error: "Selected facility is not available." }, { status: 400 });
+        }
+
+        const dateError = validateBookingDate(facilityName, reservationDate);
+        if (dateError) {
+            return NextResponse.json({ error: dateError }, { status: 400 });
         }
 
         const facilitySchedule = FACILITY_SCHEDULES[facilityName as keyof typeof FACILITY_SCHEDULES];
