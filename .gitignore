@@ -78,3 +78,5 @@ occupancy_detector_agent_goal_plan(1).md
 !/supabase/migrations/20261026_linked_incidents.sql
 
 !supabase/migrations/20261027_security_incident_access.sql
+.sf/orgs/00DdM000017XfXhUAK/metadata-catalog/catalog.json
+/.sf
