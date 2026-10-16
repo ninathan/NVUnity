@@ -16,6 +16,25 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Browser automation
+
+The scoped Playwright suite is configured in `playwright.config.ts` and covers
+five credential-free NVUnity UI checks. Install dependencies with `npm install`,
+then run:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+npm run test:e2e:report
+npm run test:pdf
+```
+
+The HTML report is written to `playwright-report/`, screenshots and JSON results
+to `test-results/`, and the assignment report to
+`docs/NVUnity_Software_Automation_Test_Report.pdf`. Authenticated workflows and
+database-mutating scenarios require approved dedicated test credentials/data and
+are intentionally not included.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
