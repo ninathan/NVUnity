@@ -57,7 +57,7 @@ occupancy_detector_agent_goal_plan(1).md
 !/supabase/migrations/20261004_booking_retention.sql
 !/supabase/migrations/20261004_vehicle_retention.sql
 !/supabase/migrations/20261004_sensor_event_retention.sql
-.sf/orgs/00DdM000017XfXhUAK/metadata-catalog/catalog.json
+.sf/
 docs/NVUnity_Software_Automation_Test_Report.pdf
 package-lock.json
 playwright-report/index.html
