@@ -78,6 +78,7 @@ occupancy_detector_agent_goal_plan(1).md
 !/supabase/migrations/20261026_linked_incidents.sql
 
 !supabase/migrations/20261027_security_incident_access.sql
+<<<<<<< HEAD
 
 !/supabase/migrations/20261028_resident_report_details.sql
 
@@ -88,3 +89,7 @@ occupancy_detector_agent_goal_plan(1).md
 !/supabase/migrations/20261031_vehicle_edits_notifications.sql
 
 !/supabase/migrations/20261101_remove_registered_vehicle.sql
+=======
+.sf/orgs/00DdM000017XfXhUAK/metadata-catalog/catalog.json
+/.sf
+>>>>>>> 3049352abe1126738bbb6afb26f3db66c6f1b504
