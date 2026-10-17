@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ServiceRequestRetention } from "@/components/ServiceRequestRetention";
 import { VehicleLogRetention, type VehicleLogRetentionFields } from "@/components/VehicleLogRetention";
-import { CalendarClock, Car, Database, Radio, RefreshCw, Search, UserRoundPlus } from "lucide-react";
+import { CalendarClock, Car, Database, Radio, RefreshCw, Search, Trash2, UserRoundPlus } from "lucide-react";
 import { Sidebar } from "@/components/sideBarAd";
 
 const LOGS_PER_PAGE = 10;
@@ -19,6 +19,12 @@ type PlateLogRecord = VehicleLogRetentionFields & {
     camera_name: string | null;
     image_url: string | null;
     status: string | null;
+    verification_status: "Pending" | "Approved" | "Rejected" | null;
+    plate_owner: {
+        full_name: string;
+        resident_type: ResidentType;
+        unit_number: string | null;
+    } | null;
     matched_owner: {
         full_name: string;
         resident_type: ResidentType;
@@ -36,6 +42,7 @@ type PlateRegistryRecord = {
     notes: string | null;
     created_at: string;
     updated_at: string;
+    verification_status: "Pending" | "Approved" | "Rejected";
 };
 
 function formatDetectedAt(dateValue: string) {
@@ -52,13 +59,18 @@ function formatDetectedAt(dateValue: string) {
 
 function normalizePlate(value: string) {
     // Plate matching ignores spacing and casing so registrations still resolve after formatting differences.
-    return value.trim().toUpperCase().replace(/\s+/g, "");
+    return value.trim().toUpperCase().replace(/[\s-]+/g, "");
 }
 
 export default function VehicleMonitoringPage() {
     const [logs, setLogs] = useState<PlateLogRecord[]>([]);
     const [registry, setRegistry] = useState<PlateRegistryRecord[]>([]);
+    const [pendingRegistry, setPendingRegistry] = useState<PlateRegistryRecord[]>([]);
+    const [registryTab, setRegistryTab] = useState<"approved" | "pending">("approved");
     const [loading, setLoading] = useState(true);
+    const [canRemove, setCanRemove] = useState(false);
+    const [removingId, setRemovingId] = useState<string | null>(null);
+    const [notice, setNotice] = useState("");
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [searchQuery, setSearchQuery] = useState("");
@@ -87,7 +99,9 @@ export default function VehicleMonitoringPage() {
 
             if (sequence === loadSequence.current.value) {
                 setLogs((payload.logs ?? []) as PlateLogRecord[]);
-                setRegistry((payload.registry ?? []) as PlateRegistryRecord[]);
+                setRegistry((payload.registry ?? []).filter((entry: PlateRegistryRecord) => entry.verification_status === "Approved"));
+                setPendingRegistry((payload.pending_registry ?? []).filter((entry: PlateRegistryRecord) => entry.verification_status === "Pending"));
+                setCanRemove(payload.can_remove === true);
                 setError('');
             }
         } catch (fetchError) {
@@ -123,6 +137,7 @@ export default function VehicleMonitoringPage() {
                 log.plate_type ?? "",
                 log.camera_name ?? "",
                 log.status ?? "",
+                log.plate_owner?.full_name ?? "",
                 log.matched_owner?.full_name ?? "",
                 log.matched_owner?.resident_type ?? "",
                 log.matched_owner?.unit_number ?? "",
@@ -141,6 +156,47 @@ export default function VehicleMonitoringPage() {
     const unmatchedCount = filteredLogs.length - matchedCount;
     const residentMatches = filteredLogs.filter((log) => log.matched_owner?.resident_type === "Resident").length;
     const visitorMatches = filteredLogs.filter((log) => log.matched_owner?.resident_type === "Visitor").length;
+    const visibleRegistry = registryTab === "approved" ? registry : pendingRegistry;
+
+    async function removePlate(entry: PlateRegistryRecord) {
+        if (removingId || !window.confirm(`Remove ${entry.plate_number} from registered plates? It will stop matching this owner. Camera logs will be retained. The resident will need to submit again if it should be registered later.`)) return;
+        const isPending = entry.verification_status === "Pending";
+        setRemovingId(entry.id); setError(""); setNotice(`Removing ${entry.plate_number}...`);
+        if (isPending) {
+            setPendingRegistry(current => current.filter(row => row.id !== entry.id));
+        } else {
+            setRegistry(current => current.filter(row => row.id !== entry.id));
+        }
+        try {
+            const controller = new AbortController();
+            const timeoutId = window.setTimeout(() => controller.abort(), 10000);
+            let response: Response;
+            try {
+                response = await fetch('/api/vehicle-monitoring', {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: entry.id, updated_at: entry.updated_at }),
+                    signal: controller.signal,
+                });
+            } finally {
+                window.clearTimeout(timeoutId);
+            }
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Unable to remove registration.');
+            setNotice(`${entry.plate_number} removed from registered plates.`);
+        } catch (e) {
+            if (isPending) {
+                setPendingRegistry(current => [...current, entry]);
+            } else {
+                setRegistry(current => [...current, entry]);
+            }
+            setNotice("");
+            setError(e instanceof DOMException && e.name === "AbortError"
+                ? "Removing the registration timed out. Check that the database migration is applied, then try again."
+                : e instanceof Error ? e.message : 'Unable to remove registration.');
+        }
+        finally { setRemovingId(null); }
+    }
 
     const handleSavePlate = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -236,7 +292,7 @@ export default function VehicleMonitoringPage() {
                         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                             <div>
                                 <h2 className="text-xl font-bold text-[#0B1F3A]">Plate Logs</h2>
-                                <p className="text-sm text-[#64748B]">Snapshot kept for future development, without the direction column.</p>
+                                <p className="text-sm text-[#64748B]">Snapshot kept for future development, with registered owner details.</p>
                             </div>
 
                             <div className="relative w-full max-w-lg">
@@ -260,6 +316,7 @@ export default function VehicleMonitoringPage() {
                                     <tr className="border-b border-[#E2E8F0] bg-[#E2E8F0]/30">
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Snapshot</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Plate Number</th>
+                                        <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Name</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Timestamp</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Camera</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Match</th>
@@ -269,13 +326,13 @@ export default function VehicleMonitoringPage() {
                                 <tbody className="divide-y divide-[#F1F5F9]">
                                     {loading ? (
                                         <tr>
-                                            <td colSpan={6} className="py-12 text-center text-sm text-[#94A3B8]">
+                                            <td colSpan={7} className="py-12 text-center text-sm text-[#94A3B8]">
                                                 Loading vehicle logs...
                                             </td>
                                         </tr>
                                     ) : error ? (
                                         <tr>
-                                            <td colSpan={6} className="py-12 text-center text-sm text-red-600">
+                                            <td colSpan={7} className="py-12 text-center text-sm text-red-600">
                                                 {error}
                                             </td>
                                         </tr>
@@ -302,6 +359,7 @@ export default function VehicleMonitoringPage() {
                                                     )}
                                                 </td>
                                                 <td className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">{log.plate_number}</td>
+                                                <td className="px-6 py-4 text-sm font-medium text-[#475569]">{log.plate_owner?.full_name ?? "—"}</td>
                                                 <td className="px-6 py-4 text-sm font-medium text-[#475569]">{formatDetectedAt(log.detected_at)}</td>
                                                 <td className="px-6 py-4 text-sm font-medium text-[#475569]">{log.camera_name ?? "Unknown"}</td>
                                                 <td className="px-6 py-4 text-sm font-medium text-[#64748B]">
@@ -314,7 +372,9 @@ export default function VehicleMonitoringPage() {
                                                             <p className="text-xs text-[#64748B]">{log.matched_owner.unit_number ?? "No unit listed"}</p>
                                                         </div>
                                                     ) : (
-                                                        <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">Unregistered</span>
+                                                        <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${log.verification_status === "Pending" ? "bg-amber-50 text-amber-800" : log.verification_status === "Rejected" ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"}`}>
+                                                            {log.verification_status === "Pending" ? "Pending verification" : log.verification_status === "Rejected" ? "Registration rejected" : "Unregistered"}
+                                                        </span>
                                                     )}
                                                 </td>
                                                 <td className="px-6 py-4"><VehicleLogRetention log={log} onChange={fields => {
@@ -324,7 +384,7 @@ export default function VehicleMonitoringPage() {
                                         ))
                                     ) : (
                                         <tr>
-                                            <td colSpan={6} className="py-12 text-center text-sm font-medium text-[#94A3B8]">
+                                            <td colSpan={7} className="py-12 text-center text-sm font-medium text-[#94A3B8]">
                                                 No matching vehicle logs found.
                                             </td>
                                         </tr>
@@ -442,9 +502,31 @@ export default function VehicleMonitoringPage() {
                                 <Database className="h-4 w-4 text-[#00C4A7]" />
                                 Registered plates
                             </div>
+                            <p className="mt-2 text-xs leading-5 text-slate-500">Approved plates are used for owner matching. Pending plates are shown separately until reviewed.</p>
+                            <div className="mt-3 grid grid-cols-2 rounded-xl bg-white p-1" role="tablist" aria-label="Registered plate status">
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={registryTab === "approved"}
+                                    onClick={() => setRegistryTab("approved")}
+                                    className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${registryTab === "approved" ? "bg-[#0B1F3A] text-white" : "text-[#64748B] hover:bg-[#F1F5F9]"}`}
+                                >
+                                    Approved ({registry.length})
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={registryTab === "pending"}
+                                    onClick={() => setRegistryTab("pending")}
+                                    className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${registryTab === "pending" ? "bg-amber-500 text-white" : "text-[#64748B] hover:bg-[#F1F5F9]"}`}
+                                >
+                                    Pending ({pendingRegistry.length})
+                                </button>
+                            </div>
+                            {notice && <p role="status" className="mt-3 rounded-lg bg-teal-50 p-3 text-sm text-teal-800">{notice}</p>}
                             <div className="mt-3 space-y-3">
-                                {registry.length > 0 ? (
-                                    registry.map((entry) => (
+                                {visibleRegistry.length > 0 ? (
+                                    visibleRegistry.map((entry) => (
                                         <div key={entry.id} className="rounded-xl border border-[#E2E8F0] bg-white p-3">
                                             <div className="flex items-center justify-between gap-3">
                                                 <div>
@@ -456,17 +538,21 @@ export default function VehicleMonitoringPage() {
                                                 </span>
                                             </div>
                                             <p className="mt-2 text-xs text-[#64748B]">{entry.unit_number ?? "No unit listed"}</p>
+                                            {canRemove && <button type="button" disabled={removingId !== null} onClick={() => void removePlate(entry)} aria-label={`Remove ${registryTab === "pending" ? "pending " : ""}registered plate ${entry.plate_number}`} className="mt-3 inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"><Trash2 size={14} />{removingId === entry.id ? "Removing..." : "Remove"}</button>}
+                                            <span className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${entry.verification_status === "Approved" ? "bg-emerald-50 text-emerald-800" : entry.verification_status === "Rejected" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}>
+                                                {entry.verification_status === "Approved" ? "Approved" : entry.verification_status === "Rejected" ? "Rejected" : "Pending verification"}
+                                            </span>
                                         </div>
                                     ))
                                 ) : (
-                                    <p className="text-sm text-[#64748B]">No plates registered yet.</p>
+                                    <p className="text-sm text-[#64748B]">{registryTab === "approved" ? "No approved plates yet." : "No pending plates."}</p>
                                 )}
                             </div>
                         </div>
 
                         <div className="flex items-start gap-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-sm text-[#475569]">
                             <CalendarClock className="mt-0.5 h-4 w-4 text-[#00C4A7]" />
-                            Matching is based on normalized plate numbers, so spacing and casing differences still resolve to the same vehicle.
+                            Owner matching uses approved registrations and ignores plate spacing, hyphens and letter casing.
                         </div>
                     </div>
                 </section>

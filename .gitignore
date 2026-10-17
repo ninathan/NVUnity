@@ -78,3 +78,13 @@ occupancy_detector_agent_goal_plan(1).md
 !/supabase/migrations/20261026_linked_incidents.sql
 
 !supabase/migrations/20261027_security_incident_access.sql
+
+!/supabase/migrations/20261028_resident_report_details.sql
+
+!/supabase/migrations/20261029_resident_vehicle_registration.sql
+
+!/supabase/migrations/20261030_vehicle_verification.sql
+
+!/supabase/migrations/20261031_vehicle_edits_notifications.sql
+
+!/supabase/migrations/20261101_remove_registered_vehicle.sql

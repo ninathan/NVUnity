@@ -1,0 +1,11 @@
+# Mobile notification report details
+
+The mobile Alerts screen now opens a scrollable detail view. Service request and incident notifications retain their existing `source_type` and `source_id` so the view can load current information rather than treating the original notification message as the latest status.
+
+Apply `supabase/migrations/20261028_resident_report_details.sql` once in the shared Supabase project, after the employee/incident migrations through 20261027. The identical migration is included in nvunityMob for discoverability; it does not need to be applied twice. No new tables are created and no hosted migration has been applied by this change.
+
+The new `get_resident_report_details` function requires `auth.uid()` to match the existing report's `created_by`. It exposes selected report fields and the assigned employee/responder's work contacts, assignment dates, and work status. It does not expose private employee notes, login data, internal work remarks, or another resident's report content. A linked incident uses its primary incident's responder while retaining the caller's own description/photos. Closed reports show their latest recorded assignment; reopened reports without an active assignment show unassigned.
+
+The detail screen refreshes every ten seconds while focused and in the foreground, and supports manual refresh. It shows official report status separately from work progress, including the pending-verification explanation, and clears on sign-out/account changes. Existing announcements, booking alerts, and legacy notifications without report references retain their message/feedback view. This change does not generate new assignment notifications or add push delivery.
+
+Validation: notification-feed tests and targeted TypeScript checks passed. The PostgreSQL harness passed 449 checks across public-only and dual-schema configurations, including cross-resident denial, linked-incident projection, closed assignment retention, and anonymous denial. The full mobile TypeScript check is blocked by the pre-existing syntax error at `supabase/functions/confirm-password-reset-code/index.ts:143`. Device UI and hosted database verification remain pending after migration deployment.
