@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
+    Car,
     Lock,
     Mail,
     PencilLine,
@@ -13,6 +14,7 @@ import {
     UserPlus,
     X,
 } from "lucide-react";
+import VehicleVerificationModal from "@/components/VehicleVerificationModal";
 import { Sidebar } from "@/components/sideBarAd";
 import { searchBar as Searchbar } from "@/components/searchBar";
 import { InfoCard } from "@/components/infoCard";
@@ -66,11 +68,13 @@ const AdminUserMngPage = () => {
     const [loadingUsers, setLoadingUsers] = useState(false);
     const [saving, setSaving] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
+    const [accountGroup, setAccountGroup] = useState<"residents" | "staff" | "all">("residents");
     const [pageError, setPageError] = useState("");
     const [formError, setFormError] = useState("");
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingUserId, setEditingUserId] = useState<string | null>(null);
     const [formState, setFormState] = useState<UserFormState>(emptyFormState);
+    const [vehicleResident, setVehicleResident] = useState<AdminUser | null>(null);
     const [adminEmail, setAdminEmail] = useState("");
 
     const loadUsers = async () => {
@@ -150,17 +154,17 @@ const AdminUserMngPage = () => {
     const filteredUsers = useMemo(() => {
         const normalizedQuery = searchQuery.trim().toLowerCase();
 
-        if (!normalizedQuery) {
-            return users;
-        }
-
-        return users.filter((user) =>
-            [user.full_name, user.unit, user.email, user.phone, user.role, user.status, user.created_at]
+        return users.filter((user) => {
+            const role = user.role.trim().toLowerCase();
+            const matchesGroup = accountGroup === "all"
+                || (accountGroup === "residents" && role === "resident")
+                || (accountGroup === "staff" && ["admin", "security"].includes(role));
+            return matchesGroup && [user.full_name, user.unit, user.email, user.phone, user.role, user.status, user.created_at]
                 .join(" ")
                 .toLowerCase()
-                .includes(normalizedQuery),
-        );
-    }, [searchQuery, users]);
+                .includes(normalizedQuery);
+        });
+    }, [searchQuery, users, accountGroup]);
 
     const metrics = useMemo(() => {
         const totalUsers = users.length;
@@ -401,6 +405,20 @@ const AdminUserMngPage = () => {
                 </div>
 
                 <div className="bg-white border border-[#E2E8F0] rounded-2xl shadow-sm overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                        <div role="group" aria-label="Filter accounts by role" className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+                            {([
+                                { value: "residents", label: "Residents" },
+                                { value: "staff", label: "Admin & Security" },
+                                { value: "all", label: "All users" },
+                            ] as const).map(group => <button key={group.value} type="button" aria-pressed={accountGroup === group.value}
+                                onClick={() => setAccountGroup(group.value)}
+                                className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${accountGroup === group.value ? "bg-teal-600 text-white shadow-sm" : "text-slate-600 hover:bg-white hover:text-slate-900"}`}>
+                                {group.label}
+                            </button>)}
+                        </div>
+                        <span role="status" className="text-xs text-slate-500">{loadingUsers ? "Loading accounts…" : `${filteredUsers.length} account${filteredUsers.length === 1 ? "" : "s"}`}</span>
+                    </div>
                     <div className="overflow-x-auto">
                         <table className="w-full border-collapse text-left">
                             <thead>
@@ -452,7 +470,12 @@ const AdminUserMngPage = () => {
                                                     </button>
                                                 </td>
                                                 <td className="px-6 py-4.5 text-sm font-medium text-[#475569]">
-                                                    <div className="flex items-center justify-center gap-2">
+                                                    <div className="flex flex-wrap items-center justify-center gap-2">
+                                                        {user.role === "Resident" && <button type="button" onClick={() => setVehicleResident(user)}
+                                                            aria-label={`Verify vehicle registrations for ${user.full_name}`}
+                                                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100">
+                                                            <Car className="h-3.5 w-3.5" />Verify vehicles
+                                                        </button>}
                                                         <button
                                                             type="button"
                                                             onClick={() => openEditModal(user)}
@@ -488,6 +511,8 @@ const AdminUserMngPage = () => {
 
                 
             </div>
+
+            {vehicleResident && <VehicleVerificationModal key={vehicleResident.auth_user_id} resident={vehicleResident} onClose={() => setVehicleResident(null)} />}
 
             {isModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1F3A]/40 backdrop-blur-sm animate-in fade-in duration-200">

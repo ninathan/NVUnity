@@ -88,5 +88,18 @@ test-results/.last-run.json
 !/supabase/migrations/20261026_linked_incidents.sql
 
 !supabase/migrations/20261027_security_incident_access.sql
+<<<<<<< HEAD
+
+!/supabase/migrations/20261028_resident_report_details.sql
+
+!/supabase/migrations/20261029_resident_vehicle_registration.sql
+
+!/supabase/migrations/20261030_vehicle_verification.sql
+
+!/supabase/migrations/20261031_vehicle_edits_notifications.sql
+
+!/supabase/migrations/20261101_remove_registered_vehicle.sql
+=======
 .sf/orgs/00DdM000017XfXhUAK/metadata-catalog/catalog.json
 /.sf
+>>>>>>> 3049352abe1126738bbb6afb26f3db66c6f1b504

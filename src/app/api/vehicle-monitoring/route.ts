@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/auth/staff";
+import { uuidPattern } from "@/lib/employees";
 
 type PlateLogRecord = {
     retention_expires_at: string | null;
@@ -25,14 +26,17 @@ type PlateRegistryRecord = {
     notes: string | null;
     created_at: string;
     updated_at: string;
+    verification_status: "Pending" | "Approved" | "Rejected";
 };
 
 function normalizePlate(value: string) {
-    return value.trim().toUpperCase().replace(/\s+/g, "");
+    return value.trim().toUpperCase().replace(/[\s-]+/g, "");
 }
 
 export async function GET(request: NextRequest) {
     try {
+        const access = await requireStaff(["Admin", "Security"]);
+        if (access.response) return access.response;
         const searchParams = request.nextUrl.searchParams;
         const archived = searchParams.get('archived') === 'true';
         if (archived) {
@@ -60,11 +64,16 @@ export async function GET(request: NextRequest) {
             plateLogsQuery = plateLogsQuery.lt("detected_at", toDate.toISOString());
         }
 
-        const [plateLogsResult, registryResult] = await Promise.all([
+        const [plateLogsResult, registryResult, approvedRegistryResult] = await Promise.all([
             plateLogsQuery.limit(fromDate || toDate ? 1000 : 100),
             supabase
                 .from("vehicle_plate_registry")
-                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at")
+                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at, verification_status")
+                .order("updated_at", { ascending: false }),
+            supabase
+                .from("vehicle_plate_registry")
+                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at, verification_status")
+                .eq("verification_status", "Approved")
                 .order("updated_at", { ascending: false }),
         ]);
 
@@ -76,16 +85,38 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ error: registryResult.error.message }, { status: 500 });
         }
 
+        if (approvedRegistryResult.error) {
+            return NextResponse.json({ error: approvedRegistryResult.error.message }, { status: 500 });
+        }
+
         const registryByPlate = new Map(
-            (registryResult.data ?? []).map((entry) => [normalizePlate(entry.plate_number), entry as PlateRegistryRecord]),
+            (approvedRegistryResult.data ?? []).map((entry) => [normalizePlate(entry.plate_number), entry as PlateRegistryRecord]),
         );
 
+        const submissionsByPlate = new Map<string, PlateRegistryRecord>();
+        // The query is newest first; retain the latest submission for unapproved plates.
+        for (const entry of registryResult.data ?? []) {
+            const plate = normalizePlate(entry.plate_number);
+            if (!submissionsByPlate.has(plate)) submissionsByPlate.set(plate, entry as PlateRegistryRecord);
+        }
+
         const logs = (plateLogsResult.data ?? []).map((log) => {
-            const registryEntry = registryByPlate.get(normalizePlate(log.plate_number));
+            const normalizedPlate = normalizePlate(log.plate_number);
+            const registryEntry = registryByPlate.get(normalizedPlate);
+            const submissionEntry = submissionsByPlate.get(normalizedPlate);
+            const ownerEntry = registryEntry ?? submissionEntry;
 
             return {
                 ...(log as PlateLogRecord),
                 id: String(log.id),
+                verification_status: ownerEntry?.verification_status ?? null,
+                plate_owner: ownerEntry
+                    ? {
+                        full_name: ownerEntry.full_name,
+                        resident_type: ownerEntry.resident_type,
+                        unit_number: ownerEntry.unit_number,
+                    }
+                    : null,
                 matched_owner: registryEntry
                     ? {
                         full_name: registryEntry.full_name,
@@ -115,7 +146,9 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json({
             logs: filteredLogs,
-            registry: registryResult.data ?? [],
+            registry: approvedRegistryResult.data ?? [],
+            pending_registry: (registryResult.data ?? []).filter(entry => entry.verification_status === "Pending"),
+            can_remove: access.actor.role === 'Admin',
         });
     } catch (error) {
         const message = error instanceof Error ? error.message : "Unable to load vehicle monitoring data.";
@@ -123,8 +156,25 @@ export async function GET(request: NextRequest) {
     }
 }
 
+export async function DELETE(request: NextRequest) {
+    const access = await requireStaff();
+    if (access.response) return access.response;
+    let body;
+    try { body = await request.json(); } catch { return NextResponse.json({ error: 'Invalid removal request.' }, { status: 400 }); }
+    if (!body || typeof body.id !== 'string' || !uuidPattern.test(body.id)
+        || typeof body.updated_at !== 'string' || !Number.isFinite(Date.parse(body.updated_at))) {
+        return NextResponse.json({ error: 'Reload the registration before removing it.' }, { status: 400 });
+    }
+    const { error } = await access.supabase.rpc('remove_registered_vehicle', { p_id: body.id, p_expected_updated_at: body.updated_at });
+    if (error) return NextResponse.json({ error: error.code === 'PGRST202' ? 'Apply the registered vehicle removal migration first.' : error.message },
+        { status: error.code === 'PGRST202' ? 503 : error.code === '40001' ? 409 : error.code === '42501' ? 403 : error.code === 'P0002' ? 404 : 400 });
+    return NextResponse.json({ success: true });
+}
+
 export async function POST(request: NextRequest) {
     try {
+        const access = await requireStaff(["Admin", "Security"]);
+        if (access.response) return access.response;
         const body = (await request.json()) as Partial<PlateRegistryRecord>;
         const fullName = body.full_name?.trim();
         const residentType = body.resident_type;
@@ -160,12 +210,12 @@ export async function POST(request: NextRequest) {
                 .from("vehicle_plate_registry")
                 .update(savePayload)
                 .eq("id", existingEntry.id)
-                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at")
+                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at, verification_status")
                 .single()
             : supabase
                 .from("vehicle_plate_registry")
                 .insert(savePayload)
-                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at")
+                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at, verification_status")
                 .single();
 
         const { data, error } = await mutation;
