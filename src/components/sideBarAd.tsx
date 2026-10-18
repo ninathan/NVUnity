@@ -97,7 +97,7 @@ export const Sidebar = () => {
 
     let navItems: NavItem[] = [];
 
-    if (staff?.role?.toLowerCase() === "admin") {
+    if (["Admin", "Super Admin"].includes(staff?.role || "")) {
         navItems = AdminNavItems;
     } else if (staff?.role?.toLowerCase() === "security") {
         navItems = SecurityNavItems;
@@ -131,7 +131,7 @@ export const Sidebar = () => {
                             className="block text-xs font-medium tracking-wide opacity-60"
                             style={{ color: "#F7F9FC", fontFamily: "'DM Sans', sans-serif" }}
                         >
-                            {staff?.role === "Admin" ? "Admin Portal" : staff?.role === "Security" ? "Security Portal" : "Loading..."}
+                            {staff?.role === "Super Admin" ? "Super Admin Portal" : staff?.role === "Admin" ? "Admin Portal" : staff?.role === "Security" ? "Security Portal" : "Loading..."}
                         </span>
                     </div>
                 </div>

@@ -1,4 +1,5 @@
 import { checkStaffSession } from '@/lib/auth/sessionTimeout';
+import { allowsStaffRole } from '@/lib/auth/roles';
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
@@ -22,7 +23,7 @@ export async function requireStaff(allowedRoles: string[] = ["Admin"], activity 
     const admin = createSupabaseAdminClient();
     const { data: staff, error: staffError } = await admin.from("admin_users")
         .select("full_name, role, status").eq("auth_user_id", user.id).single();
-    if (staffError || !staff || staff.status !== "Active" || !allowedRoles.includes(staff.role)) {
+    if (staffError || !staff || staff.status !== "Active" || !allowsStaffRole(staff.role, allowedRoles)) {
         return { response: NextResponse.json({ error: "You do not have permission for this action." }, { status: 403 }) };
     }
     const sessionState = await checkStaffSession(auth, activity);

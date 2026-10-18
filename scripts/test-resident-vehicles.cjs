@@ -139,6 +139,48 @@ const uid = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
   await identity(1); await edit(changedStamp,'NEW5678');
   await sql('reset role');assert.equal((await state()).verification_status,'Pending'); checks++;
   assert.equal((await sql('select * from public.notifications')).rows.length,2); checks++;
+  await db.exec(fs.readFileSync('supabase/migrations/20261101_remove_registered_vehicle.sql','utf8'));
+  const remove = stamp => sql('select public.remove_registered_vehicle($1,$2)',[first,stamp]);
+  const beforeRemove=(await state()).updated_at;
+  await identity(1); await rejects(remove(beforeRemove),/Admin access/);
+  await identity(3); await rejects(remove(beforeRemove),/Registration changed/);
+  await review(true,beforeRemove); await sql('reset role');
+  const approvedRemovalStamp=(await state()).updated_at;
+  await identity(3); await rejects(remove(beforeRemove),/Registration changed/);
+  await remove(approvedRemovalStamp); await sql('reset role');
+  assert.equal(await state(),undefined);checks++;
+  assert.equal((await sql("select * from public.audit_logs where action='vehicle.registration_removed'")).rows.length,1);checks++;
+  assert.ok((await sql('select * from storage.objects')).rows.length);checks++;
+  await sql('reset role');
+  await sql("insert into public.vehicle_plate_registry(full_name,resident_type,plate_number) values('Earlier visitor','Visitor','VIS1000')");
+  await db.exec(fs.readFileSync('supabase/migrations/20261102_staff_vehicle_registration.sql','utf8'));
+  const visitorBefore=(await sql("select * from public.vehicle_plate_registry where plate_number='VIS1000'")).rows[0];
+  assert.equal(visitorBefore.verification_status,'Approved');checks++;
+  assert.equal(visitorBefore.reviewed_at,null);checks++;
+  const staffRegister=async(type,plate,actor=3,resident=null,or=null,cr=null)=>{
+    await sql('reset role'); await sql("select set_config('request.jwt.claim.role','service_role',false)");
+    await sql('select set_config($1,$2,false)',['request.headers',JSON.stringify({'x-audit-actor':Buffer.from(JSON.stringify({id:uid(actor)})).toString('base64')})]);
+    await sql('set role service_role');
+    try{return await sql('select public.register_staff_vehicle($1,$2,$3,$4,$5,$6,$7,$8) id',[type,plate,'Staff entry','Block 3',null,resident?uid(resident):null,or,cr]);}
+    finally{await sql('reset role');await sql("select set_config('request.jwt.claim.role','authenticated',false)");}
+  };
+  const staffVisitor=(await staffRegister('Visitor','VIS2000')).rows[0].id;
+  assert.equal((await sql('select verification_status from public.vehicle_plate_registry where id=$1',[staffVisitor])).rows[0].verification_status,'Approved');checks++;
+  await rejects(staffRegister('Visitor','VIS2000'),/already registered/);
+  await rejects(staffRegister('Visitor','VIS3000',1),/Admin or Security/);
+  await rejects(staffRegister('Resident','RES1000'),/resident account/);
+  await rejects(staffRegister('Resident','RES1000',3,1),/OR and CR/);
+  await rejects(staffRegister('Visitor','VIS3000',3,1,doc(1,'or'),doc(1,'cr')),/cannot replace/);
+  const staffResident=(await staffRegister('Resident','RES1000',3,1,doc(1,'or'),doc(1,'cr'))).rows[0].id;
+  const staffResidentRow=(await sql('select * from public.vehicle_plate_registry where id=$1',[staffResident])).rows[0];
+  assert.equal(staffResidentRow.verification_status,'Pending');checks++;
+  assert.equal(staffResidentRow.resident_user_id,uid(1));checks++;
+  await sql(`update public.admin_users set role='Security' where auth_user_id='${uid(3)}'`);
+  assert.ok((await staffRegister('Visitor','VIS4000')).rows[0].id);checks++;
+  await sql('update public.vehicle_plate_registry set full_name=$1 where id=$2',['Corrected visitor',staffVisitor]);
+  assert.equal((await sql('select verification_status from public.vehicle_plate_registry where id=$1',[staffVisitor])).rows[0].verification_status,'Approved');checks++;
+  await sql('update public.vehicle_plate_registry set full_name=$1 where id=$2',['Corrected resident',staffResident]);
+  assert.equal((await sql('select verification_status from public.vehicle_plate_registry where id=$1',[staffResident])).rows[0].verification_status,'Pending');checks++;
   console.log(`PASS: ${checks} vehicle registration database checks (ownership, legacy isolation, duplicates, retry, documents, storage RLS, staff and anonymous restrictions)`);
  } finally { await db.close(); }
 })().catch(error => { console.error(error); process.exitCode=1; });

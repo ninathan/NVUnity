@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ServiceRequestRetention } from "@/components/ServiceRequestRetention";
 import { VehicleLogRetention, type VehicleLogRetentionFields } from "@/components/VehicleLogRetention";
-import { CalendarClock, Car, Database, Radio, RefreshCw, Search, Trash2, UserRoundPlus } from "lucide-react";
+import { AlertTriangle, CalendarClock, Car, Database, Radio, RefreshCw, Search, Trash2, UserRoundPlus } from "lucide-react";
 import { Sidebar } from "@/components/sideBarAd";
 
 const LOGS_PER_PAGE = 10;
@@ -62,25 +62,65 @@ function normalizePlate(value: string) {
     return value.trim().toUpperCase().replace(/[\s-]+/g, "");
 }
 
+function RegistrationErrorDialog({ title, message, onClose }: { title: string; message: string; onClose: () => void }) {
+    const dialogRef = useRef<HTMLDialogElement>(null);
+
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        dialog?.showModal();
+        return () => dialog?.close();
+    }, []);
+
+    return (
+        <dialog ref={dialogRef} onCancel={onClose} role="alertdialog" aria-labelledby="registration-error-title" aria-describedby="registration-error-message" className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl backdrop:bg-slate-950/50">
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                <AlertTriangle aria-hidden="true" size={24} />
+            </div>
+            <h2 id="registration-error-title" className="text-xl font-bold text-[#0B1F3A]">{title}</h2>
+            <p id="registration-error-message" className="mt-3 break-words text-sm leading-6 text-slate-600">{message}</p>
+            <p className="mt-3 text-sm text-slate-500">Your entered details have been kept so you can review and correct them.</p>
+            <button autoFocus type="button" onClick={onClose} className="mt-6 w-full rounded-xl bg-[#0B1F3A] px-4 py-3 text-sm font-semibold text-white hover:bg-[#09162A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600">Back to registration</button>
+        </dialog>
+    );
+}
+
 export default function VehicleMonitoringPage() {
     const [logs, setLogs] = useState<PlateLogRecord[]>([]);
     const [registry, setRegistry] = useState<PlateRegistryRecord[]>([]);
     const [pendingRegistry, setPendingRegistry] = useState<PlateRegistryRecord[]>([]);
-    const [registryTab, setRegistryTab] = useState<"approved" | "pending">("approved");
+    const [registryTab, setRegistryTab] = useState<"residents" | "visitors" | "pending">("residents");
     const [loading, setLoading] = useState(true);
     const [canRemove, setCanRemove] = useState(false);
     const [removingId, setRemovingId] = useState<string | null>(null);
     const [notice, setNotice] = useState("");
     const [saving, setSaving] = useState(false);
+    const [registrationError, setRegistrationError] = useState<{ title: string; message: string } | null>(null);
     const [error, setError] = useState("");
     const [searchQuery, setSearchQuery] = useState("");
     const [logsPage, setLogsPage] = useState(1);
     const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
     const [archiveView, setArchiveView] = useState(false);
     const loadSequence = useRef({ value: 0 });
+    const [residents, setResidents] = useState<{ auth_user_id: string; full_name: string; unit: string }[]>([]);
+    const [residentId, setResidentId] = useState("");
+    const [residentError, setResidentError] = useState("");
+    const [orPhoto, setOrPhoto] = useState<File | null>(null);
+    const [crPhoto, setCrPhoto] = useState<File | null>(null);
+    const [fileInputKey, setFileInputKey] = useState(0);
+    useEffect(() => {
+        let active = true;
+        void (async () => {
+            try {
+                const response = await fetch('/api/vehicle-monitoring?resident_options=true', { cache: 'no-store' });
+                const data = await response.json(); if (!response.ok) throw new Error(data.error);
+                if (active) setResidents(data.residents || []);
+            } catch { if (active) setResidentError('Resident accounts could not be loaded. Refresh the page to retry.'); }
+        })();
+        return () => { active = false; };
+    }, []);
     const [formState, setFormState] = useState({
         fullName: "",
-        residentType: "Resident" as ResidentType,
+        residentType: "Visitor" as ResidentType,
         unitNumber: "",
         plateNumber: "",
         notes: "",
@@ -156,7 +196,10 @@ export default function VehicleMonitoringPage() {
     const unmatchedCount = filteredLogs.length - matchedCount;
     const residentMatches = filteredLogs.filter((log) => log.matched_owner?.resident_type === "Resident").length;
     const visitorMatches = filteredLogs.filter((log) => log.matched_owner?.resident_type === "Visitor").length;
-    const visibleRegistry = registryTab === "approved" ? registry : pendingRegistry;
+    const residentPlates = registry.filter(entry => entry.resident_type === "Resident");
+    const visitorPlates = registry.filter(entry => entry.resident_type === "Visitor");
+    const pendingResidentPlates = pendingRegistry.filter(entry => entry.resident_type === "Resident");
+    const visibleRegistry = registryTab === "residents" ? residentPlates : registryTab === "visitors" ? visitorPlates : pendingResidentPlates;
 
     async function removePlate(entry: PlateRegistryRecord) {
         if (removingId || !window.confirm(`Remove ${entry.plate_number} from registered plates? It will stop matching this owner. Camera logs will be retained. The resident will need to submit again if it should be registered later.`)) return;
@@ -201,35 +244,37 @@ export default function VehicleMonitoringPage() {
     const handleSavePlate = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         setSaving(true);
-        setError("");
+        setRegistrationError(null);
+        setNotice("");
+        let duplicatePlate = false;
 
         try {
-            const response = await fetch("/api/vehicle-monitoring", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    full_name: formState.fullName,
-                    resident_type: formState.residentType,
-                    unit_number: formState.unitNumber,
-                    plate_number: normalizePlate(formState.plateNumber),
-                    notes: formState.notes,
-                }),
-            });
+            const form = new FormData();
+            form.set('full_name', formState.fullName); form.set('resident_type', formState.residentType);
+            form.set('unit_number', formState.unitNumber); form.set('plate_number', normalizePlate(formState.plateNumber));
+            form.set('notes', formState.notes);
+            if (formState.residentType === 'Resident') {
+                if (!residentId || !orPhoto || !crPhoto) throw new Error('Select a resident and attach both OR and CR photos.');
+                form.set('resident_user_id', residentId); form.set('or', orPhoto); form.set('cr', crPhoto);
+            }
+            const response = await fetch("/api/vehicle-monitoring", { method: 'POST', body: form });
 
             const payload = await response.json();
 
             if (!response.ok) {
+                duplicatePlate = response.status === 409;
                 throw new Error(payload.error || "Unable to save plate registry entry.");
             }
 
-            setFormState({ fullName: "", residentType: "Resident", unitNumber: "", plateNumber: "", notes: "" });
+            setNotice(formState.residentType === "Visitor" ? "Visitor plate saved and ready for camera matching." : "Resident registration submitted. Review it in User Management > Verify vehicles.");
+            setRegistryTab(formState.residentType === "Visitor" ? "visitors" : "pending");
+            setResidentId(""); setOrPhoto(null); setCrPhoto(null); setFileInputKey(value => value + 1);
+            setFormState({ fullName: "", residentType: "Visitor", unitNumber: "", plateNumber: "", notes: "" });
             setBrokenImages({});
             await loadData();
         } catch (saveError) {
             const message = saveError instanceof Error ? saveError.message : "Unable to save plate registry entry.";
-            setError(message);
+            setRegistrationError({ title: duplicatePlate ? "Plate already registered" : "Unable to register plate", message });
         } finally {
             setSaving(false);
         }
@@ -424,10 +469,18 @@ export default function VehicleMonitoringPage() {
                     <div className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
                         <div>
                             <h2 className="text-xl font-bold text-[#0B1F3A]">Register Plate</h2>
-                            <p className="text-sm text-[#64748B]">Save a resident or visitor plate so it can match incoming logs.</p>
+                            <p className="text-sm text-[#64748B]">Visitors are saved immediately. Resident plates require an account, OR/CR and Admin verification.</p>
                         </div>
 
                         <form onSubmit={handleSavePlate} className="space-y-4">
+                            {/* <p className="rounded-xl bg-teal-50 p-3 text-xs leading-5 text-teal-900">{formState.residentType === 'Visitor' ? 'Visitor records have no verification step or expiration. Enter the visitor name, plate and host/unit.' : 'Resident submissions stay Pending until Admin verifies their OR/CR.'}</p> */}
+                            {formState.residentType === 'Resident' && <div className="space-y-2"><label htmlFor="plate-resident-account" className="text-sm font-semibold text-[#0B1F3A]">Resident account</label>
+                                {residentError && <p role="alert" className="text-sm text-red-700">{residentError}</p>}
+                                <select id="plate-resident-account" required value={residentId} disabled={saving} onChange={event => {
+                                    const id = event.target.value; setResidentId(id); const resident = residents.find(row => row.auth_user_id === id);
+                                    setFormState(current => ({ ...current, fullName: resident?.full_name || '', unitNumber: resident?.unit || '' }));
+                                }} className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-900"><option value="">Select a resident</option>{residents.map(row => <option key={row.auth_user_id} value={row.auth_user_id}>{row.full_name}{row.unit ? ` - ${row.unit}` : ''}</option>)}</select>
+                            </div>}
                             <div className="space-y-2">
                                 <label className="text-sm font-semibold text-[#0B1F3A]">Full Name</label>
                                 <input
@@ -453,7 +506,7 @@ export default function VehicleMonitoringPage() {
                                     </select>
                                 </div>
                                 <div className="space-y-2">
-                                    <label className="text-sm font-semibold text-[#0B1F3A]">Unit Number</label>
+                                    <label className="text-sm font-semibold text-[#0B1F3A]">{formState.residentType === "Visitor" ? "Host / unit" : "Unit / address"}</label>
                                     <input
                                         value={formState.unitNumber}
                                         onChange={(event) => setFormState((current) => ({ ...current, unitNumber: event.target.value }))}
@@ -487,13 +540,18 @@ export default function VehicleMonitoringPage() {
                                 />
                             </div>
 
+                            {formState.residentType === 'Resident' && <div key={fileInputKey} className="space-y-3 rounded-xl border border-slate-200 p-3">
+                                <p className="text-xs text-slate-500">Private OR/CR photos - JPG or PNG, up to 5 MB each.</p>
+                                {[{ label: 'Official Receipt (OR)', setter: setOrPhoto }, { label: 'Certificate of Registration (CR)', setter: setCrPhoto }].map(field => <label key={field.label} className="block text-sm font-semibold text-slate-700">{field.label}<input required disabled={saving} type="file" accept="image/jpeg,image/png" onChange={event => field.setter(event.target.files?.[0] || null)} className="mt-2 block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-teal-50 file:p-2 file:text-teal-800" /></label>)}
+                            </div>}
+
                             <button
                                 type="submit"
                                 disabled={saving}
                                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B1F3A] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#09162A] disabled:cursor-not-allowed disabled:opacity-70"
                             >
                                 <UserRoundPlus className="h-4 w-4" />
-                                {saving ? "Saving..." : "Save Plate"}
+                                {saving ? "Saving..." : formState.residentType === "Visitor" ? "Save visitor plate" : "Submit resident for verification"}
                             </button>
                         </form>
 
@@ -502,16 +560,25 @@ export default function VehicleMonitoringPage() {
                                 <Database className="h-4 w-4 text-[#00C4A7]" />
                                 Registered plates
                             </div>
-                            <p className="mt-2 text-xs leading-5 text-slate-500">Approved plates are used for owner matching. Pending plates are shown separately until reviewed.</p>
-                            <div className="mt-3 grid grid-cols-2 rounded-xl bg-white p-1" role="tablist" aria-label="Registered plate status">
+                            <p className="mt-2 text-xs leading-5 text-slate-500">Approved resident plates and saved visitor plates are used for owner matching. Resident submissions remain Pending until reviewed.</p>
+                            <div className="mt-3 flex flex-wrap gap-1 rounded-xl bg-white p-1" role="tablist" aria-label="Plate registration category">
                                 <button
                                     type="button"
                                     role="tab"
-                                    aria-selected={registryTab === "approved"}
-                                    onClick={() => setRegistryTab("approved")}
-                                    className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${registryTab === "approved" ? "bg-[#0B1F3A] text-white" : "text-[#64748B] hover:bg-[#F1F5F9]"}`}
+                                    aria-selected={registryTab === "residents"}
+                                    onClick={() => setRegistryTab("residents")}
+                                    className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${registryTab === "residents" ? "bg-[#0B1F3A] text-white" : "text-[#64748B] hover:bg-[#F1F5F9]"}`}
                                 >
-                                    Approved ({registry.length})
+                                    Residents ({residentPlates.length})
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={registryTab === "visitors"}
+                                    onClick={() => setRegistryTab("visitors")}
+                                    className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${registryTab === "visitors" ? "bg-[#0B1F3A] text-white" : "text-[#64748B] hover:bg-[#F1F5F9]"}`}
+                                >
+                                    Visitors ({visitorPlates.length})
                                 </button>
                                 <button
                                     type="button"
@@ -520,7 +587,7 @@ export default function VehicleMonitoringPage() {
                                     onClick={() => setRegistryTab("pending")}
                                     className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${registryTab === "pending" ? "bg-amber-500 text-white" : "text-[#64748B] hover:bg-[#F1F5F9]"}`}
                                 >
-                                    Pending ({pendingRegistry.length})
+                                    Pending ({pendingResidentPlates.length})
                                 </button>
                             </div>
                             {notice && <p role="status" className="mt-3 rounded-lg bg-teal-50 p-3 text-sm text-teal-800">{notice}</p>}
@@ -540,12 +607,12 @@ export default function VehicleMonitoringPage() {
                                             <p className="mt-2 text-xs text-[#64748B]">{entry.unit_number ?? "No unit listed"}</p>
                                             {canRemove && <button type="button" disabled={removingId !== null} onClick={() => void removePlate(entry)} aria-label={`Remove ${registryTab === "pending" ? "pending " : ""}registered plate ${entry.plate_number}`} className="mt-3 inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"><Trash2 size={14} />{removingId === entry.id ? "Removing..." : "Remove"}</button>}
                                             <span className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${entry.verification_status === "Approved" ? "bg-emerald-50 text-emerald-800" : entry.verification_status === "Rejected" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}>
-                                                {entry.verification_status === "Approved" ? "Approved" : entry.verification_status === "Rejected" ? "Rejected" : "Pending verification"}
+                                                {entry.resident_type === "Visitor" ? "Visitor - saved" : entry.verification_status === "Approved" ? "Approved" : entry.verification_status === "Rejected" ? "Rejected" : "Pending verification"}
                                             </span>
                                         </div>
                                     ))
                                 ) : (
-                                    <p className="text-sm text-[#64748B]">{registryTab === "approved" ? "No approved plates yet." : "No pending plates."}</p>
+                                    <p className="text-sm text-[#64748B]">{registryTab === "residents" ? "No approved resident plates yet." : registryTab === "visitors" ? "No visitor plates saved yet." : "No resident plates awaiting verification."}</p>
                                 )}
                             </div>
                         </div>
@@ -557,6 +624,7 @@ export default function VehicleMonitoringPage() {
                     </div>
                 </section>
             </main>
+            {registrationError && <RegistrationErrorDialog {...registrationError} onClose={() => setRegistrationError(null)} />}
         </div>
     );
 }

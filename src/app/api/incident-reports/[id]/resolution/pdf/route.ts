@@ -24,8 +24,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         if (!report?.metadata?.form) return NextResponse.json({ error: "No completed report is available yet. Prepare the resolution report first." }, { status: 404 });
         const metadata = report.metadata as Record<string, unknown>;
         const controlNumber = typeof metadata.control_number === "string" ? metadata.control_number : `incident-${id}`;
+        const identity = await access.supabase.from('incident_reports').select('is_anonymous').eq('id', id).single();
+        if (identity.error) throw identity.error;
         let pdf: Buffer;
-        if (typeof metadata.pdf_base64 === "string") {
+        if (!identity.data.is_anonymous && typeof metadata.pdf_base64 === "string") {
             pdf = Buffer.from(metadata.pdf_base64, "base64");
             if (pdf.subarray(0, 5).toString() !== "%PDF-") throw new Error("Invalid saved PDF.");
         } else {

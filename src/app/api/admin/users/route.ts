@@ -3,6 +3,7 @@ import { requireStaff } from "@/lib/auth/staff";
 import { sendNotificationEmailSafely } from "@/lib/notifications/sendNotificationEmail";
 
 const NVUNITY_EMAIL_PATTERN = /^[^@\s]+@nvunity\.[^@\s]+$/i;
+const MANAGED_ROLES = new Set(['Resident', 'Security', 'Maintenance', 'Admin']);
 
 function requiresNvunityEmail(role: string) {
     return role.trim().toLowerCase() === "admin";
@@ -63,6 +64,7 @@ export async function GET() {
         const { data, error } = await supabase
             .from("admin_users")
             .select("id, auth_user_id, full_name, unit, email, phone, role, status, created_at")
+            .neq('role', 'Super Admin')
             .order("created_at", { ascending: false });
 
         if (error) {
@@ -91,6 +93,9 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "All fields are required." }, { status: 400 });
         }
 
+        if (!MANAGED_ROLES.has(role)) {
+            return NextResponse.json({ error: "This role cannot be created in User Management." }, { status: 403 });
+        }
         if (requiresNvunityEmail(role) && !NVUNITY_EMAIL_PATTERN.test(email)) {
             return NextResponse.json({ error: "Admin accounts must use an @nvunity email address." }, { status: 400 });
         }
@@ -215,6 +220,9 @@ export async function PATCH(request: NextRequest) {
         }
 
         const updates: Record<string, unknown> = {};
+        if (existingUser.role === 'Super Admin' || (body.role !== undefined && !MANAGED_ROLES.has(body.role.trim()))) {
+            return NextResponse.json({ error: "This account or role cannot be changed in User Management." }, { status: 403 });
+        }
         const authUpdates: Record<string, unknown> = {};
 
         const metadataUpdates: Record<string, string> = {};
@@ -289,7 +297,7 @@ export async function DELETE(request: NextRequest) {
         const supabase = staff.supabase;
         const { data: existingUser, error: fetchError } = await supabase
             .from("admin_users")
-            .select("id, auth_user_id")
+            .select("id, auth_user_id, role")
             .eq("id", id)
             .single();
 
@@ -297,6 +305,9 @@ export async function DELETE(request: NextRequest) {
             return NextResponse.json({ error: fetchError?.message ?? "User not found." }, { status: 404 });
         }
 
+        if (existingUser.role === 'Super Admin') {
+            return NextResponse.json({ error: "Super Admin accounts cannot be deleted in User Management." }, { status: 403 });
+        }
         const { error: deleteProfileError } = await supabase.from("admin_users").delete().eq("id", id);
         if (deleteProfileError) {
             return NextResponse.json({ error: deleteProfileError.message }, { status: 400 });

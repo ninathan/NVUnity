@@ -34,7 +34,7 @@ export async function GET(request: Request) {
             if (incidents.error) throw incidents.error;
             for (const incident of incidents.data ?? []) if (incident.is_anonymous) anonymousIncidentIds.add(incident.id);
         }
-        const hidesReporter = (row: {target_type: string; target_id: string}) => row.target_type === "incident" && anonymousIncidentIds.has(row.target_id);
+        const hidesReporter = (row: {target_type: string; target_id: string}) => access.actor.role !== 'Super Admin' && row.target_type === "incident" && anonymousIncidentIds.has(row.target_id);
         const ids = [...new Set((data ?? []).filter(row => !hidesReporter(row)).map(row => row.requested_by))];
         const names = new Map<string, string>();
         if (ids.length) {

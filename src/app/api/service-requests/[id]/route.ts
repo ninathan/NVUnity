@@ -62,7 +62,7 @@ export async function PATCH(req: Request, context: any) {
       .trim()
       .toLowerCase();
 
-    if (role !== "admin" && role !== "security") {
+    if (!["admin", "super admin", "security"].includes(role)) {
       return NextResponse.json(
         { error: "Unauthorized role" },
         { status: 403 }
@@ -199,7 +199,7 @@ export async function PATCH(req: Request, context: any) {
     // ========================================================
 
     if (oldAdminRequest) {
-      if (oldAdminRequest.archived_at && role !== 'admin') {
+      if (oldAdminRequest.archived_at && !['admin', 'super admin'].includes(role)) {
         return NextResponse.json({ error: 'Archived requests require admin access.' }, { status: 403 });
       }
       const adminPayload: Record<string, string> = {};
@@ -348,7 +348,7 @@ export async function PATCH(req: Request, context: any) {
     // 10. PUBLIC UPDATE PAYLOAD
     // ========================================================
 
-    if (oldRequest.archived_at && role !== 'admin') {
+    if (oldRequest.archived_at && !['admin', 'super admin'].includes(role)) {
       return NextResponse.json({ error: 'Archived requests require admin access.' }, { status: 403 });
     }
     const publicPayload: Record<string, string> = {};

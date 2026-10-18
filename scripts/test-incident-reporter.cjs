@@ -55,9 +55,11 @@ async function main() {
     const incidentDb = { ...db, from: table => table === 'admin_users' ? db.from(table) : {
         select: () => ({ is: () => ({ order: async () => ({ data: incidents }) }) }),
     } };
+    let role = 'Admin';
     const list = load('src/app/api/incident-reports/route.ts', {
         'next/server': next, '@/lib/incidentReporter': reporters,
-        '@/lib/auth/staff': { requireStaff: async () => ({ supabase: incidentDb }) },
+        '@/lib/auth/roles': load('src/lib/auth/roles.ts'),
+        '@/lib/auth/staff': { requireStaff: async () => ({ actor: { role }, supabase: incidentDb }) },
     });
     const response = await list.GET({ url: 'https://example.test/api/incident-reports' });
     assert.equal(response.status, 200);
@@ -67,13 +69,21 @@ async function main() {
     assert.ok(lookupIds.every(ids => !ids.includes('private-id')));
     assert.ok(!authIds.includes('private-id'));
 
-    let savedProfile, savedAuth;
+    role = 'Super Admin';
+    const revealed = await list.GET({ url: 'https://example.test/api/incident-reports' });
+    assert.equal(revealed.body.incidents[1].created_by, 'private-id');
+    assert.equal(revealed.body.incidents[1].reporter_label, 'Adrian Delos Santos');
+    role = 'Security';
+    const hidden = await list.GET({ url: 'https://example.test/api/incident-reports' });
+    assert.equal(hidden.body.incidents[1].created_by, null);
+
+    let savedProfile, savedAuth, targetRole = 'Resident';
     const accountDb = {
         from: () => {
             const chain = { select: () => chain, eq: () => chain,
                 update: updates => { savedProfile = updates; return chain; },
                 single: async () => ({ data: savedProfile ? { id: 'account-1', ...savedProfile } :
-                    { id: 'account-1', auth_user_id: 'resident-id', role: 'Resident' } }),
+                    { id: 'account-1', auth_user_id: 'resident-id', role: targetRole } }),
             };
             return chain;
         },
@@ -95,6 +105,15 @@ async function main() {
     assert.equal(savedAuth.user_metadata.full_name, 'Francis Paul S. Santos');
     assert.equal(savedAuth.user_metadata.role, 'Security');
     assert.equal((await edit({ fullName: '   ' })).status, 400);
+    savedProfile = null; savedAuth = null;
+    assert.equal((await edit({ role: 'Super Admin' })).status, 403);
+    assert.equal(savedAuth, null);
+    targetRole = 'Super Admin';
+    assert.equal((await edit({ password: 'takeover-password' })).status, 403);
+    assert.equal((await edit({ status: 'Inactive' })).status, 403);
+    assert.equal((await accounts.DELETE({ url: 'https://example.test/api/admin/users?id=account-1' })).status, 403);
+    assert.equal(savedAuth, null);
+    assert.equal((await accounts.POST({ json: async () => ({ fullName:'Super Admin', unit:'Office',email:'superadmin@nvunity.ph',phone:'123',role:'Super Admin',password:'test-password' }) })).status,403);
     console.log('PASS: current reporter names, mobile fallback, batched lookup, anonymous redaction, and account/Auth name synchronization');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

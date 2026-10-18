@@ -1,4 +1,5 @@
 import { checkStaffSession } from '@/lib/auth/sessionTimeout';
+import { isAdminRole } from '@/lib/auth/roles';
 import { employeeAccessError } from '@/lib/auth/employeeAccessError';
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
@@ -90,7 +91,7 @@ export async function proxy(request: NextRequest) {
         const { data: staff, error: staffError } = await createSupabaseAdminClient()
             .from("admin_users").select("role, status").eq("auth_user_id", user.id).single();
         if (staffError || !staff || staff.status !== "Active") return denied(403);
-        if (staff.role !== "Admin" && staff.role !== "Security") return denied(403);
+        if (!isAdminRole(staff.role) && staff.role !== "Security") return denied(403);
 
         const sessionState = await checkStaffSession(supabase);
         if (sessionState.status !== 200) {
@@ -98,8 +99,8 @@ export async function proxy(request: NextRequest) {
             return denied(401, LOGIN + '?reason=timeout');
         }
         const expectedRole = isSecurity ? "Security" : "Admin";
-        if (!isCancellationApi && !isSharedIncidentApi && staff.role !== expectedRole) {
-            return denied(403, staff.role === "Admin" ? "/AdminPage/AdminDashboard" : "/SecurityPage/SecurityDashboard");
+        if (!isCancellationApi && !isSharedIncidentApi && staff.role !== expectedRole && !(expectedRole === "Admin" && isAdminRole(staff.role))) {
+            return denied(403, isAdminRole(staff.role) ? "/AdminPage/AdminDashboard" : "/SecurityPage/SecurityDashboard");
         }
         return finish(response);
     } catch (error) {

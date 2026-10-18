@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
     const suggestions = candidates.filter(c => !linkedIds.has(c.id) && !groupIds.includes(c.id) && (search || !dismissedIds.has(c.id)))
         .map(c => ({ ...c, reasons: duplicateReasons(report, c) })).filter(c => search || c.reasons.length)
         .sort((a, b) => b.reasons.length - a.reasons.length).slice(0, 20);
-    return NextResponse.json({ canManage: access.actor.role === 'Admin', report, primary: group.find(r => r.id === primaryId), currentLink, related: group.filter(r => r.id !== primaryId), links, suggestions }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ canManage: ['Admin', 'Super Admin'].includes(access.actor.role), report, primary: group.find(r => r.id === primaryId), currentLink, related: group.filter(r => r.id !== primaryId), links, suggestions }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 export async function POST(request: NextRequest) {
     const access = await requireStaff();

@@ -1,3 +1,4 @@
+import { canRevealAnonymousReporter } from '@/lib/auth/roles';
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -43,7 +44,7 @@ function extractPhotos(value: unknown) {
         .filter(Boolean);
 }
 
-function formatIncident(row: IncidentRow, reporterLabel: string) {
+function formatIncident(row: IncidentRow, reporterLabel: string, revealIdentity = false) {
     return {
         closed_at: row.closed_at,
         retention_expires_at: row.retention_expires_at,
@@ -59,14 +60,14 @@ function formatIncident(row: IncidentRow, reporterLabel: string) {
         photos: extractPhotos(row.photos),
         status: row.status,
         cancellation_reason: row.cancellation_reason,
-        created_by: row.is_anonymous ? null : row.created_by,
+        created_by: row.is_anonymous && !revealIdentity ? null : row.created_by,
         is_anonymous: row.is_anonymous,
-        reporter_label: row.is_anonymous ? "Anonymous resident" : reporterLabel,
+        reporter_label: row.is_anonymous && !revealIdentity ? "Anonymous resident" : reporterLabel,
         created_at: row.created_at,
     };
 }
 
-async function loadIncidentById(id: string) {
+async function loadIncidentById(id: string, revealIdentity: boolean) {
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
         .from("incident_reports")
@@ -79,8 +80,8 @@ async function loadIncidentById(id: string) {
     }
 
     const row = data as IncidentRow;
-    const reporterLabel = row.is_anonymous ? "Anonymous resident" : await resolveReporterLabel(supabase, row.created_by);
-    return { incident: formatIncident(row, reporterLabel) };
+    const reporterLabel = row.is_anonymous && !revealIdentity ? "Anonymous resident" : await resolveReporterLabel(supabase, row.created_by);
+    return { incident: formatIncident(row, reporterLabel, revealIdentity) };
 }
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
@@ -96,12 +97,12 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 
         const archiveError = await checkIncidentArchiveAccess(access.supabase, id, access.actor.role);
         if (archiveError) return archiveError;
-        const result = await loadIncidentById(id);
+        const result = await loadIncidentById(id, canRevealAnonymousReporter(access.actor.role));
         if ("error" in result) {
             return NextResponse.json({ error: result.error }, { status: 404 });
         }
 
-        return NextResponse.json(result);
+        return NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
     } catch (error) {
         const message = error instanceof Error ? error.message : "Unable to load incident report.";
         return NextResponse.json({ error: message }, { status: 500 });
@@ -134,13 +135,14 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         const staff = await requireStaff(["Admin", "Security"]);
         if (staff.response) return staff.response;
         const supabase = staff.supabase;
+        const revealIdentity = canRevealAnonymousReporter(staff.actor.role);
         const archiveError = await checkIncidentArchiveAccess(supabase, id, staff.actor.role);
         if (archiveError) return archiveError;
         const update = supabase
             .from("incident_reports")
             .update(body.status === "Cancelled" ? { status: body.status, cancellation_reason: cancellationReason } : { status: body.status })
             .eq("id", id);
-        if (staff.actor.role !== 'Admin') update.is('archived_at', null);
+        if (!['Admin', 'Super Admin'].includes(staff.actor.role)) update.is('archived_at', null);
         const { data, error } = await update
             .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at, closed_at, retention_expires_at, retention_hold, archived_at")
             .single();
@@ -150,8 +152,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         }
 
         const row = data as IncidentRow;
-        const reporterLabel = row.is_anonymous ? "Anonymous resident" : await resolveReporterLabel(supabase, row.created_by);
-        return NextResponse.json({ incident: formatIncident(row, reporterLabel) });
+        const reporterLabel = row.is_anonymous && !revealIdentity ? "Anonymous resident" : await resolveReporterLabel(supabase, row.created_by);
+        return NextResponse.json({ incident: formatIncident(row, reporterLabel, revealIdentity) }, { headers: { "Cache-Control": "private, no-store" } });
     } catch (error) {
         const message = error instanceof Error ? error.message : "Unable to update incident report.";
         return NextResponse.json({ error: message }, { status: 500 });

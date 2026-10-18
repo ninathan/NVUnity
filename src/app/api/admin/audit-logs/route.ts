@@ -34,7 +34,19 @@ export async function GET(request: NextRequest) {
             console.error("Audit log query failed:", error);
             return NextResponse.json({ error: "Unable to load audit logs. Verify that the audit-log migration has been applied." }, { status: 500 });
         }
-        return NextResponse.json({ logs: data, total: count || 0, pageSize }, { headers: { "Cache-Control": "no-store" } });
+        let logs = data ?? [];
+        if (staff.actor.role !== 'Super Admin') {
+            const incidentIds = logs.filter(row => row.entity_type === 'incident_reports').map(row => row.entity_id);
+            if (incidentIds.length) {
+                const incidents = await staff.supabase.from('incident_reports').select('id,is_anonymous').in('id', incidentIds);
+                if (incidents.error) throw incidents.error;
+                const anonymousIds = new Set((incidents.data ?? []).filter(row => row.is_anonymous).map(row => row.id));
+                logs = logs.map(row => row.entity_type === 'incident_reports' && anonymousIds.has(row.entity_id)
+                    && !['Admin', 'Super Admin', 'Security', 'Employee', 'System'].includes(row.actor_role)
+                    ? { ...row, actor_name: 'Anonymous resident', details: {} } : row);
+            }
+        }
+        return NextResponse.json({ logs, total: count || 0, pageSize }, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
         console.error("Audit log request failed:", error);
         return NextResponse.json({ error: "Unable to load audit logs." }, { status: 500 });
