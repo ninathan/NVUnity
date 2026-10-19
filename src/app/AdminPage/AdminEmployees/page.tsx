@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Plus, Search, RefreshCw, Users, X, Menu } from 'lucide-react';
+import { Plus, Search, RefreshCw, Users, X, Menu, Eye, PencilLine, UserRoundCheck, UserRoundX } from 'lucide-react';
 import { Sidebar } from '@/components/sideBarAd';
 import EmployeeForm from '@/components/EmployeeForm';
+import AccountActionsMenu from '@/components/AccountActionsMenu';
 import { employeeCode, scheduleLabel, employeeTypes, employmentStatuses, availabilityOptions, type Employee, type Assignment } from '@/lib/employees';
 
 const control = 'rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#00C4A7]';
@@ -90,7 +91,7 @@ export default function AdminEmployeesPage() {
     const currentPage = Math.min(page, pages);
     const selected = modal?.employee;
     const title = modal?.mode === 'add' ? (modal.responder ? 'Add incident responder' : modal.contractor ? 'Register contractor' : 'Add employee') : modal?.mode === 'edit' ? 'Edit personnel' : modal?.mode === 'status' ? (selected?.employment_status === 'Inactive' ? 'Reactivate personnel' : 'Deactivate personnel') : 'Personnel details';
-
+// testing
     return <div className="flex min-h-screen bg-[#F7F9FC] text-[#0B1F3A]">
         {mobileNav && <button aria-label="Close navigation" className="fixed inset-0 z-30 bg-slate-950/50 lg:hidden" onClick={() => setMobileNav(false)} />}
         <div className={`${mobileNav ? 'block' : 'hidden'} fixed inset-y-0 left-0 z-40 lg:static lg:block lg:shrink-0`}><Sidebar /></div>
@@ -120,7 +121,11 @@ export default function AdminEmployeesPage() {
                     <td className="px-4 py-4"><div>{e.work_phone}</div><div className="text-xs text-slate-500">{e.work_email}</div></td>
                     <td className="max-w-60 px-4 py-4"><Badge>{e.availability}</Badge><p className="mt-2 text-xs text-slate-500">{scheduleLabel(e.working_hours)}</p></td>
                     <td className="px-4 py-4 font-semibold">{e.active_assignments}</td><td className="px-4 py-4"><Badge>{e.employment_status}</Badge></td>
-                    <td className="px-4 py-4"><div className="flex gap-3 text-xs font-semibold"><button className="text-teal-700 hover:underline" onClick={() => void open(e, 'view')}>View</button><button className="hover:underline" onClick={() => void open(e, 'edit')}>Edit</button><button className="text-slate-500 hover:underline" onClick={() => void open(e, 'status')}>{e.employment_status === 'Inactive' ? 'Reactivate' : 'Deactivate'}</button></div></td>
+                    <td className="px-4 py-4"><AccountActionsMenu name={e.full_name} actions={[
+                        { label: 'View personnel', icon: Eye, onClick: () => void open(e, 'view') },
+                        { label: 'Edit personnel', icon: PencilLine, onClick: () => void open(e, 'edit') },
+                        { label: e.employment_status === 'Inactive' ? 'Reactivate personnel' : 'Deactivate personnel', icon: e.employment_status === 'Inactive' ? UserRoundCheck : UserRoundX, onClick: () => void open(e, 'status'), separate: true, destructive: e.employment_status !== 'Inactive' },
+                    ]} /></td>
                 </tr>)}</tbody></table></div>}
                 <footer className="flex items-center justify-between border-t border-slate-100 p-4 text-xs text-slate-500"><span>{filtered.length} personnel · Hours in Asia/Manila</span><div className="flex items-center gap-3"><button disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="disabled:opacity-30">Previous</button><span>{currentPage} / {pages}</span><button disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)} className="disabled:opacity-30">Next</button></div></footer>
             </section>
