@@ -16,6 +16,7 @@ type PlateLogRecord = {
     camera_name: string | null;
     image_url: string | null;
     status: string | null;
+    movement_type: "entry" | "exit" | null;
 };
 
 type PlateRegistryRecord = {
@@ -63,7 +64,7 @@ export async function GET(request: NextRequest) {
 
         let plateLogsQuery = supabase
             .from("plate_logs")
-            .select("id, plate_number, plate_type, confidence, detected_at, camera_name, image_url, status, retention_expires_at, retention_hold, archived_at")
+            .select("id, plate_number, plate_type, confidence, detected_at, camera_name, image_url, status, movement_type, retention_expires_at, retention_hold, archived_at")
             .order("detected_at", { ascending: false });
         plateLogsQuery = archived ? plateLogsQuery.not('archived_at', 'is', null) : plateLogsQuery.is('archived_at', null);
 

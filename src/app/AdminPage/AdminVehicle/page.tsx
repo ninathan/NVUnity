@@ -19,6 +19,7 @@ type PlateLogRecord = VehicleLogRetentionFields & {
     camera_name: string | null;
     image_url: string | null;
     status: string | null;
+    movement_type: "entry" | "exit" | null;
     verification_status: "Pending" | "Approved" | "Rejected" | null;
     plate_owner: {
         full_name: string;
@@ -177,6 +178,7 @@ export default function VehicleMonitoringPage() {
                 log.plate_type ?? "",
                 log.camera_name ?? "",
                 log.status ?? "",
+                log.movement_type ?? "",
                 log.plate_owner?.full_name ?? "",
                 log.matched_owner?.full_name ?? "",
                 log.matched_owner?.resident_type ?? "",
@@ -363,6 +365,7 @@ export default function VehicleMonitoringPage() {
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Plate Number</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Name</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Timestamp</th>
+                                        <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Movement</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Camera</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Match</th>
                                         <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-[#64748B]">Retention</th>
@@ -371,13 +374,13 @@ export default function VehicleMonitoringPage() {
                                 <tbody className="divide-y divide-[#F1F5F9]">
                                     {loading ? (
                                         <tr>
-                                            <td colSpan={7} className="py-12 text-center text-sm text-[#94A3B8]">
+                                            <td colSpan={8} className="py-12 text-center text-sm text-[#94A3B8]">
                                                 Loading vehicle logs...
                                             </td>
                                         </tr>
                                     ) : error ? (
                                         <tr>
-                                            <td colSpan={7} className="py-12 text-center text-sm text-red-600">
+                                            <td colSpan={8} className="py-12 text-center text-sm text-red-600">
                                                 {error}
                                             </td>
                                         </tr>
@@ -406,6 +409,11 @@ export default function VehicleMonitoringPage() {
                                                 <td className="px-6 py-4 text-sm font-semibold text-[#0B1F3A]">{log.plate_number}</td>
                                                 <td className="px-6 py-4 text-sm font-medium text-[#475569]">{log.plate_owner?.full_name ?? "—"}</td>
                                                 <td className="px-6 py-4 text-sm font-medium text-[#475569]">{formatDetectedAt(log.detected_at)}</td>
+                                                <td className="px-6 py-4 text-sm font-semibold">
+                                                    <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${log.movement_type === "exit" ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"}`}>
+                                                        {log.movement_type ? log.movement_type[0].toUpperCase() + log.movement_type.slice(1) : "Not recorded"}
+                                                    </span>
+                                                </td>
                                                 <td className="px-6 py-4 text-sm font-medium text-[#475569]">{log.camera_name ?? "Unknown"}</td>
                                                 <td className="px-6 py-4 text-sm font-medium text-[#64748B]">
                                                     {log.matched_owner ? (
@@ -429,7 +437,7 @@ export default function VehicleMonitoringPage() {
                                         ))
                                     ) : (
                                         <tr>
-                                            <td colSpan={7} className="py-12 text-center text-sm font-medium text-[#94A3B8]">
+                                            <td colSpan={8} className="py-12 text-center text-sm font-medium text-[#94A3B8]">
                                                 No matching vehicle logs found.
                                             </td>
                                         </tr>

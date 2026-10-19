@@ -108,3 +108,4 @@ test-results/.last-run.json
 !/supabase/migrations/20261103_super_admin.sql
 !/supabase/migrations/20261104_resident_valid_ids.sql
 !/supabase/migrations/20261105_visitor_booking_ids.sql
+!/supabase/migrations/20261019_vehicle_movement_logs.sql
