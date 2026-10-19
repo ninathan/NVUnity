@@ -103,3 +103,8 @@ test-results/.last-run.json
 .sf/orgs/00DdM000017XfXhUAK/metadata-catalog/catalog.json
 /.sf
 >>>>>>> 3049352abe1126738bbb6afb26f3db66c6f1b504
+
+!/supabase/migrations/20261102_staff_vehicle_registration.sql
+!/supabase/migrations/20261103_super_admin.sql
+!/supabase/migrations/20261104_resident_valid_ids.sql
+!/supabase/migrations/20261105_visitor_booking_ids.sql

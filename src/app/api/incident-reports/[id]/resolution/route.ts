@@ -30,11 +30,15 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
             .order("created_at", { ascending: false }).limit(1).maybeSingle();
         if (error) throw error;
         const metadata = data?.metadata && typeof data.metadata === "object" ? data.metadata as Record<string, unknown> : {};
+        const incident = await access.supabase.from('incident_reports').select('is_anonymous').eq('id', id).single();
+        if (incident.error) throw incident.error;
+        const form = metadata.form && typeof metadata.form === 'object' ? metadata.form as Record<string, unknown> : null;
+        const safeForm = incident.data.is_anonymous && form ? { ...form, reporterContact: '', reporterAddress: '', relationship: '' } : form;
         return NextResponse.json({ report: data ? {
             status: data.status, createdAt: data.created_at, sentAt: data.sent_at,
             controlNumber: metadata.control_number,
-            form: metadata.form,
-            error: data.status === "failed" ? data.error_message : null,
+            form: safeForm,
+            error: data.status === "failed" ? 'Delivery failed. Please retry.' : null,
         } : null }, { headers: { "Cache-Control": "private, no-store" } });
     } catch (error) {
         console.error("Unable to load incident resolution report", error);

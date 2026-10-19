@@ -116,7 +116,7 @@ async function save(request: NextRequest, editing: boolean) {
         if (error || !data.user) return NextResponse.json({ error: 'The selected Auth account could not be found.' }, { status: 400 });
         const { data: linkedStaff, error: staffError } = await staff.supabase.from('admin_users').select('role').eq('auth_user_id', employee.auth_user_id);
         if (staffError) return failure(staffError);
-        if (linkedStaff?.some(s => ['Admin', 'Security'].includes(s.role))) return NextResponse.json({ error: 'Use an employee account without Admin or Security access.' }, { status: 400 });
+        if (linkedStaff?.some(s => ['Admin', 'Super Admin', 'Security'].includes(s.role))) return NextResponse.json({ error: 'Use an employee account without Admin or Security access.' }, { status: 400 });
     }
     if (employee.employee_type === 'In-House Employee' && !employee.auth_user_id) {
         return NextResponse.json({ error: 'In-house employees require a linked Auth account.' }, { status: 400 });

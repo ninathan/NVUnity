@@ -1,3 +1,4 @@
+import { canRevealAnonymousReporter } from '@/lib/auth/roles';
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth/staff";
 import { resolveReporterLabels } from "@/lib/incidentReporter";
@@ -40,7 +41,7 @@ function extractPhotos(value: unknown) {
         .filter(Boolean);
 }
 
-function formatIncident(row: IncidentRow, reporterLabel: string) {
+function formatIncident(row: IncidentRow, reporterLabel: string, revealIdentity = false) {
     return {
         closed_at: row.closed_at,
         retention_expires_at: row.retention_expires_at,
@@ -56,9 +57,9 @@ function formatIncident(row: IncidentRow, reporterLabel: string) {
         photos: extractPhotos(row.photos),
         status: row.status,
         cancellation_reason: row.cancellation_reason,
-        created_by: row.is_anonymous ? null : row.created_by,
+        created_by: row.is_anonymous && !revealIdentity ? null : row.created_by,
         is_anonymous: row.is_anonymous,
-        reporter_label: row.is_anonymous ? "Anonymous resident" : reporterLabel,
+        reporter_label: row.is_anonymous && !revealIdentity ? "Anonymous resident" : reporterLabel,
         created_at: row.created_at,
     };
 }
@@ -69,6 +70,7 @@ export async function GET(request: Request) {
         const access = await requireStaff(archived ? ["Admin"] : ["Admin", "Security"]);
         if (access.response) return access.response;
         const supabase = access.supabase;
+        const revealIdentity = canRevealAnonymousReporter(access.actor.role);
         const query = supabase
             .from("incident_reports")
             .select("id, incident_code, incident_type, occurred_at, location, location_coordinates, description, photos, status, cancellation_reason, created_by, is_anonymous, created_at, closed_at, retention_expires_at, retention_hold, archived_at");
@@ -80,12 +82,12 @@ export async function GET(request: Request) {
         }
 
         const rows = (data ?? []) as IncidentRow[];
-        const uniqueCreatedBy = Array.from(new Set(rows.filter(row => !row.is_anonymous).map((row) => row.created_by).filter((value): value is string => Boolean(value))));
+        const uniqueCreatedBy = Array.from(new Set(rows.filter(row => !row.is_anonymous || revealIdentity).map((row) => row.created_by).filter((value): value is string => Boolean(value))));
         const reporterLabels = await resolveReporterLabels(supabase, uniqueCreatedBy);
 
         return NextResponse.json({
-            incidents: rows.map((row) => formatIncident(row, row.created_by ? reporterLabels.get(row.created_by) ?? row.created_by.slice(0, 8) : "System / mobile app")),
-        });
+            incidents: rows.map((row) => formatIncident(row, row.created_by ? reporterLabels.get(row.created_by) ?? row.created_by.slice(0, 8) : "System / mobile app", revealIdentity)),
+        }, { headers: { "Cache-Control": "private, no-store" } });
     } catch (error) {
         const message = error instanceof Error ? error.message : "Unable to load incident reports.";
         return NextResponse.json({ error: message }, { status: 500 });

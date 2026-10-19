@@ -3,6 +3,7 @@
 import CancellationRequestsPanel from "@/components/CancellationRequestsPanel";
 import CancellationReasonModal from "@/components/CancellationReasonModal";
 import VisitorPaymentForm from "@/components/VisitorPaymentForm";
+import VisitorBookingIds from "@/components/VisitorBookingIds";
 import BookingCalendar from "@/components/BookingCalendar";
 import { ServiceRequestRetention } from "@/components/ServiceRequestRetention";
 import { BookingRetentionDetails, type BookingRetentionFields } from "@/components/BookingRetentionDetails";
@@ -566,8 +567,14 @@ export default function AdminBookingPage() {
                             <div className="rounded-2xl bg-slate-50 p-4 sm:col-span-2"><span className="block text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Contact</span><span className="mt-2 block font-semibold text-[#0B1F3A]">{selectedReservation.email}{selectedReservation.phone ? ` • ${selectedReservation.phone}` : ""}</span></div>
                         </div>
 
+                        {selectedReservation.reservation_type === "Visitor" && <VisitorBookingIds
+                            key={`visitor-ids:${selectedReservation.id}`}
+                            code={selectedReservation.reservation_code}
+                            readOnly={selectedReservation.status === "Cancelled" || !!selectedReservation.archived_at}
+                        />}
+
                         {selectedReservation.status !== "Cancelled" && !selectedReservation.archived_at && <VisitorPaymentForm
-                            key={selectedReservation.reservation_code}
+                            key={`payment:${selectedReservation.id}`}
                             code={selectedReservation.reservation_code}
                             reservationType={selectedReservation.reservation_type}
                             total={selectedReservation.total_price}

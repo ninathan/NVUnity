@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/auth/staff";
+import { evidenceExtension } from "@/lib/workEvidence";
 import { uuidPattern } from "@/lib/employees";
 
 type PlateLogRecord = {
@@ -38,6 +39,16 @@ export async function GET(request: NextRequest) {
         const access = await requireStaff(["Admin", "Security"]);
         if (access.response) return access.response;
         const searchParams = request.nextUrl.searchParams;
+        if (searchParams.get('resident_options') === 'true') {
+            const residents = [];
+            for (let offset = 0; ; offset += 500) {
+                const { data, error } = await access.supabase.from('admin_users').select('auth_user_id,full_name,unit')
+                    .eq('role', 'Resident').eq('status', 'Active').order('full_name').order('auth_user_id').range(offset, offset + 499);
+                if (error) return NextResponse.json({ error: 'Unable to load resident accounts.' }, { status: 503 });
+                residents.push(...(data || [])); if (!data || data.length < 500) break;
+            }
+            return NextResponse.json({ residents }, { headers: { 'Cache-Control': 'private, no-store' } });
+        }
         const archived = searchParams.get('archived') === 'true';
         if (archived) {
             const access = await requireStaff();
@@ -148,7 +159,7 @@ export async function GET(request: NextRequest) {
             logs: filteredLogs,
             registry: approvedRegistryResult.data ?? [],
             pending_registry: (registryResult.data ?? []).filter(entry => entry.verification_status === "Pending"),
-            can_remove: access.actor.role === 'Admin',
+            can_remove: ['Admin', 'Super Admin'].includes(access.actor.role),
         });
     } catch (error) {
         const message = error instanceof Error ? error.message : "Unable to load vehicle monitoring data.";
@@ -172,61 +183,54 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+    const access = await requireStaff(["Admin", "Security"]);
+    if (access.response) return access.response;
     try {
-        const access = await requireStaff(["Admin", "Security"]);
-        if (access.response) return access.response;
-        const body = (await request.json()) as Partial<PlateRegistryRecord>;
-        const fullName = body.full_name?.trim();
+        const multipart = request.headers?.get('content-type')?.includes('multipart/form-data');
+        const form = multipart ? await request.formData() : null;
+        const body = form ? Object.fromEntries(form.entries()) : await request.json();
+        const fullName = typeof body.full_name === 'string' ? body.full_name.trim() : '';
         const residentType = body.resident_type;
-        const plateNumber = body.plate_number ? normalizePlate(body.plate_number) : "";
-        const unitNumber = body.unit_number?.trim() || null;
-        const notes = body.notes?.trim() || null;
-
-        if (!fullName || !residentType || !plateNumber) {
-            return NextResponse.json({ error: "Full name, resident type, and plate number are required." }, { status: 400 });
+        const plateNumber = typeof body.plate_number === 'string' ? normalizePlate(body.plate_number) : '';
+        const unit = typeof body.unit_number === 'string' ? body.unit_number.trim() : '';
+        const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+        if (!['Resident','Visitor'].includes(residentType) || fullName.length < 2 || fullName.length > 150
+            || !/^[A-Z0-9]{4,10}$/.test(plateNumber) || unit.length > 100 || notes.length > 2000) {
+            return NextResponse.json({ error: 'Enter a valid name, type and plate number (4?10 letters or numbers).' }, { status: 400 });
         }
-
-        const supabase = createSupabaseAdminClient();
-        const { data: existingEntry, error: lookupError } = await supabase
-            .from("vehicle_plate_registry")
-            .select("id")
-            .eq("plate_number", plateNumber)
-            .maybeSingle();
-
-        if (lookupError) {
-            return NextResponse.json({ error: lookupError.message }, { status: 500 });
+        let owner: string | null = null;
+        const documents: { kind: string; bytes: Uint8Array; extension: string }[] = [];
+        if (residentType === 'Resident') {
+            if (typeof body.resident_user_id !== 'string' || !uuidPattern.test(body.resident_user_id) || !unit) return NextResponse.json({ error: 'Select a resident account and enter their unit/address.' }, { status: 400 });
+            owner = body.resident_user_id;
+            const { data, error } = await access.supabase.from('admin_users').select('auth_user_id').eq('auth_user_id', owner).eq('role','Resident').eq('status','Active').maybeSingle();
+            if (error || !data) return NextResponse.json({ error: 'Select an active resident account.' }, { status: 400 });
+            for (const kind of ['or','cr']) {
+                const file = form?.get(kind);
+                if (!(file instanceof File) || !file.size || file.size > 5242880) return NextResponse.json({ error: 'Upload OR and CR photos, up to 5 MB each.' }, { status: 400 });
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                const extension = evidenceExtension(bytes);
+                if (extension !== 'jpg' && extension !== 'png') return NextResponse.json({ error: 'OR and CR must be JPG or PNG images.' }, { status: 400 });
+                documents.push({ kind, bytes, extension });
+            }
         }
-
-        const savePayload = {
-            full_name: fullName,
-            resident_type: residentType,
-            unit_number: unitNumber,
-            plate_number: plateNumber,
-            notes,
-        };
-
-        const mutation = existingEntry
-            ? supabase
-                .from("vehicle_plate_registry")
-                .update(savePayload)
-                .eq("id", existingEntry.id)
-                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at, verification_status")
-                .single()
-            : supabase
-                .from("vehicle_plate_registry")
-                .insert(savePayload)
-                .select("id, full_name, resident_type, unit_number, plate_number, notes, created_at, updated_at, verification_status")
-                .single();
-
-        const { data, error } = await mutation;
-
-        if (error || !data) {
-            return NextResponse.json({ error: error?.message ?? "Unable to save vehicle registry entry." }, { status: 500 });
+        const paths: Record<string,string> = {};
+        const folder = crypto.randomUUID();
+        for (const doc of documents) {
+            const path = `${owner}/${folder}/${doc.kind}.${doc.extension}`;
+            const { error } = await access.supabase.storage.from('vehicle-registration-documents').upload(path,doc.bytes,
+                { contentType: doc.extension === 'jpg' ? 'image/jpeg' : 'image/png', upsert: false });
+            if (error) return NextResponse.json({ error: 'Unable to upload registration documents. Please retry.' }, { status: 503 });
+            paths[doc.kind] = path;
         }
-
-        return NextResponse.json({ registryEntry: data }, { status: 201 });
-    } catch (error) {
-        const message = error instanceof Error ? error.message : "Unable to save vehicle registry entry.";
-        return NextResponse.json({ error: message }, { status: 500 });
+        const { data, error } = await access.supabase.rpc('register_staff_vehicle', {
+            p_type: residentType, p_plate: plateNumber, p_name: fullName, p_unit: unit, p_notes: notes || null,
+            p_resident_id: owner, p_or_path: paths.or || null, p_cr_path: paths.cr || null,
+        });
+        if (error) return NextResponse.json({ error: error.code === 'PGRST202' ? 'Apply the staff vehicle registration migration first.' : error.message },
+            { status: error.code === 'PGRST202' ? 503 : error.code === '42501' ? 403 : error.code === '23505' ? 409 : 400 });
+        return NextResponse.json({ id: data, verification_status: residentType === 'Visitor' ? 'Approved' : 'Pending' }, { status: 201 });
+    } catch {
+        return NextResponse.json({ error: 'Unable to read or save vehicle registration. Please check your entry and retry.' }, { status: 400 });
     }
 }

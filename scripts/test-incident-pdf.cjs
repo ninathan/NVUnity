@@ -45,6 +45,7 @@ async function main() {
                 from(table) {
                     calls++;
                     const chain = { select() { return chain; }, eq() { return chain; }, contains() { return chain; }, order() { return chain; }, limit() { return chain; },
+                        async single() { return { data: table === 'notification_logs' ? report : incident, error: null }; },
                         async maybeSingle() { return { data: table === 'notification_logs' ? report : incident, error: null }; } };
                     return chain;
                 },
@@ -62,6 +63,11 @@ async function main() {
     const bytes = Buffer.from(await legacy.arrayBuffer());
     const pdf = await PDFDocument.load(bytes); assert(pdf.getPageCount() >= 1);
     report.metadata.pdf_base64 = bytes.toString('base64'); generated = null;
+    const anonymousSaved = await get();
+    assert.equal(anonymousSaved.status, 200);
+    assert.equal(generated.reporterName, 'Anonymous resident');
+    assert.equal(generated.form.reporterContact, '');
+    incident.is_anonymous = false; generated = null;
     const saved = await get('?download=1');
     assert.equal(saved.headers.get('Content-Type'), 'application/pdf');
     assert.equal(saved.headers.get('Content-Disposition'), 'attachment; filename="INTR-test.pdf"');
@@ -72,6 +78,8 @@ async function main() {
     role = 'Security';
     assert.equal((await get()).status, 403);
     role = 'Admin';
+    assert.equal((await get()).status, 200);
+    role = 'Super Admin';
     assert.equal((await get()).status, 200);
     console.log('PASS: staff access, missing report, valid legacy PDF, anonymous redaction, exact saved copy, inline/download headers, archived PDF restricted to admins');
 }

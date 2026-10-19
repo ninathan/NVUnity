@@ -43,3 +43,21 @@ The mobile Edit vehicle button preloads the plate, owner name and unit/address. 
 A transition to Approved inserts one personal in-app notification with source_type=vehicle and the vehicle UUID. It is part of the same database transaction as the approval. Saving internal notes or retrying a stale review does not duplicate the notification. A later reapproval after editing generates a new alert. Existing approvals are not backfilled. The alert opens a detail message with a View my vehicles button, and the bottom-tab bell now reflects the notification provider's unread count instead of email delivery logs. This change adds no push/email delivery.
 
 Validation: 61 PostgreSQL checks, the existing vehicle API/matching tests, mobile feed and plate/document validation tests, and targeted TypeScript checks for both Vehicles and notification views. Full mobile TypeScript remains blocked by the previously noted password-reset function syntax error. Hosted/device validation remains pending migration deployment.
+
+
+## Removing approved registrations
+
+Vehicle Monitoring now lists only Approved registrations under Registered plates. Admin accounts have a Remove button with confirmation; Security can view the approved list but cannot remove registrations. Apply `20261101_remove_registered_vehicle.sql` to enable the checked, audited removal function. It rejects stale or nonapproved records, preserves camera detections and private document files, and records the removed row in the audit log. The registration itself is deleted, so it disappears from the resident's vehicle list and no longer matches an owner. A future registration must be submitted and verified again. This migration has not been applied to hosted Supabase.
+
+
+## Staff registration and immediate visitors (20261102)
+
+Apply `20261102_staff_vehicle_registration.sql` after the earlier vehicle migrations. It has not been run against hosted Supabase. This adds a checked staff registration function and adjusts the existing verification-reset trigger; no new tables are created.
+
+Vehicle Monitoring defaults the manual form to Visitor. Active Admin and Security can enter the visitor name, plate, host/unit and notes. It saves immediately, without OR/CR, approval or an expiration date, and is shown as Visitor - saved. Existing standalone visitor entries are enabled too. Internally the existing Approved value means eligible for owner matching; visitor records have no reviewer or review timestamp. Camera detection log retention remains unchanged; there is no new expiration on visitor registration records.
+
+For Resident, staff must select an active resident account, enter an address and attach JPG/PNG OR and CR photos (5 MB each). The server validates image signatures, uploads to that resident's private folder, and submits a Pending registration linked by Auth UUID. It appears in User Management > Verify vehicles and in that resident's mobile Vehicles list. Only Admin review enables resident owner matching. This workflow never silently overwrites an existing registration for the same normalized plate.
+
+Registration and staff identity are verified again in the database and each staff submission is audited. Visitor requests cannot carry resident ownership or documents. Resident edits still reset approval; visitor detail corrections remain eligible for matching. The existing Admin-only removal rule is unchanged. As with the mobile uploader, unsuccessful submissions can leave private orphan documents for later cleanup.
+
+Checks: web TypeScript, 80 PostgreSQL registration checks, and staff API tests including immediate Admin/Security visitor registration. Hosted uploads/camera verification remain pending migration application.

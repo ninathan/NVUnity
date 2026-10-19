@@ -84,7 +84,7 @@ export default function AdminLoginPage() {
                 return;
             }
 
-            if (staff.role === "Admin") {
+            if (["Admin", "Super Admin"].includes(staff.role)) {
                 router.replace("/AdminPage/AdminDashboard");
                 return;
             }

@@ -59,6 +59,7 @@ async function main() {
     assert.equal((await legacyDetail.GET({}, {})).status, 403); assert.equal((await legacyDetail.PATCH({}, {})).status, 403);
     let staff = null;
     const proxy = load('src/proxy.ts', {
+        '@/lib/auth/roles': load('src/lib/auth/roles.ts', {}),
         'next/server': next, '@supabase/ssr': { createServerClient: () => client },
         '@/lib/auth/employeeAccessError': accessErrors,
         '@/lib/auth/sessionTimeout': { checkStaffSession: async () => ({ status: 200 }) },
@@ -81,13 +82,16 @@ async function main() {
         ['/api/admin/incident-updates', 'GET'], ['/api/admin/incident-updates', 'PATCH'],
         ['/api/admin/incident-links', 'GET'],
     ];
-    for (const role of ['Security', 'Admin']) {
+    for (const role of ['Security', 'Admin', 'Super Admin']) {
         staff = { role, status: 'Active' };
         for (const [path, method] of shared) {
             assert.equal((await proxy(page(path, method))).status, 200, `${role} ${method} ${path}`);
             assert.equal((await proxy(page(path + '/', method))).status, 200);
         }
     }
+    staff = { role: 'Super Admin', status: 'Active' };
+    assert.equal((await proxy(page('/AdminPage/AdminDashboard'))).status, 200);
+    assert.equal((await proxy(page('/api/admin/employees'))).status, 200);
     staff = { role: 'Security', status: 'Active' };
     for (const [path, method] of [
         ['/api/admin/employees', 'GET'], ['/api/admin/employees', 'POST'],

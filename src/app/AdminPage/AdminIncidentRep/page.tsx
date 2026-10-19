@@ -574,8 +574,8 @@ function DetailsModal({ incident, onClose, onChangeStatus, onOpenGeofence, onOpe
                         <IncidentResponderAssignment key={`responder:${incident.id}`} incidentId={incident.id} status={incident.status} archived={!!incident.archived_at} /></>}
                         <IncidentRetentionDetails key={incident.id} incident={incident} onChange={onRetentionChange} />
                         <div className="grid gap-4 sm:grid-cols-2">
-                            <InfoCard label="Reported By" value={incident.reporter_label} />
-                            <InfoCard label="Created By" value={incident.created_by ?? "System / mobile app"} />
+                            <InfoCard label={incident.is_anonymous && incident.created_by ? "Anonymous reporter · Super Admin only" : "Reported By"} value={incident.reporter_label} />
+                            <InfoCard label="Created By" value={incident.created_by ?? (incident.is_anonymous ? "Anonymous resident" : "System / mobile app")} />
                             <InfoCard label="Occurred At" value={formatDateTime(incident.occurred_at)} />
                             <InfoCard label="Location" value={incident.location} />
                         </div>
